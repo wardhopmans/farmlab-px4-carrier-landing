@@ -1,0 +1,76 @@
+"""PX4 over MAVLink with pymavlink. No ROS, no DDS agent, no px4_msgs build.
+
+PX4 SITL serves the offboard API on UDP 14540. Offboard mode needs setpoints
+streaming BEFORE the mode switch and continuously after it, or PX4 falls back.
+"""
+import time
+from pymavlink import mavutil
+
+_M = mavutil.mavlink
+# position-target typemask: ignore everything except what we set
+_IGN_POS = (_M.POSITION_TARGET_TYPEMASK_X_IGNORE | _M.POSITION_TARGET_TYPEMASK_Y_IGNORE
+            | _M.POSITION_TARGET_TYPEMASK_Z_IGNORE)
+_IGN_VEL = (_M.POSITION_TARGET_TYPEMASK_VX_IGNORE | _M.POSITION_TARGET_TYPEMASK_VY_IGNORE
+            | _M.POSITION_TARGET_TYPEMASK_VZ_IGNORE)
+_IGN_ACC = (_M.POSITION_TARGET_TYPEMASK_AX_IGNORE | _M.POSITION_TARGET_TYPEMASK_AY_IGNORE
+            | _M.POSITION_TARGET_TYPEMASK_AZ_IGNORE)
+_IGN_YAWRATE = _M.POSITION_TARGET_TYPEMASK_YAW_RATE_IGNORE
+
+
+class Px4:
+    def __init__(self, url='udpin:0.0.0.0:14540'):
+        self.m = mavutil.mavlink_connection(url)
+        self.m.wait_heartbeat(timeout=60)
+        self.sys, self.comp = self.m.target_system, self.m.target_component
+        for msg_id, hz in ((_M.MAVLINK_MSG_ID_LOCAL_POSITION_NED, 50),
+                           (_M.MAVLINK_MSG_ID_ATTITUDE_QUATERNION, 50)):
+            self.m.mav.command_long_send(self.sys, self.comp,
+                                         _M.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
+                                         msg_id, int(1e6 / hz), 0, 0, 0, 0, 0)
+        self.pos = None      # (n, e, d)
+        self.vel = None
+        self.q = None        # (w, x, y, z)
+        self.t0 = time.time()
+
+    def poll(self):
+        while True:
+            msg = self.m.recv_match(blocking=False)
+            if msg is None:
+                return
+            t = msg.get_type()
+            if t == 'LOCAL_POSITION_NED':
+                self.pos = (msg.x, msg.y, msg.z); self.vel = (msg.vx, msg.vy, msg.vz)
+            elif t == 'ATTITUDE_QUATERNION':
+                self.q = (msg.q1, msg.q2, msg.q3, msg.q4)
+
+    def _ms(self):
+        return int((time.time() - self.t0) * 1000) & 0xFFFFFFFF
+
+    def send_velocity(self, vn, ve, vd, yaw=0.0):
+        self.m.mav.set_position_target_local_ned_send(
+            self._ms(), self.sys, self.comp, _M.MAV_FRAME_LOCAL_NED,
+            _IGN_POS | _IGN_ACC | _IGN_YAWRATE,
+            0, 0, 0, float(vn), float(ve), float(vd), 0, 0, 0, float(yaw), 0)
+
+    def send_velocity_alt(self, vn, ve, down_m, yaw=0.0):
+        """Horizontal velocity with an altitude hold: z as position, xy as velocity."""
+        self.m.mav.set_position_target_local_ned_send(
+            self._ms(), self.sys, self.comp, _M.MAV_FRAME_LOCAL_NED,
+            _M.POSITION_TARGET_TYPEMASK_X_IGNORE | _M.POSITION_TARGET_TYPEMASK_Y_IGNORE
+            | _M.POSITION_TARGET_TYPEMASK_VZ_IGNORE | _IGN_ACC | _IGN_YAWRATE,
+            0, 0, float(down_m), float(vn), float(ve), 0, 0, 0, 0, float(yaw), 0)
+
+    def send_position(self, n, e, d, yaw=0.0):
+        self.m.mav.set_position_target_local_ned_send(
+            self._ms(), self.sys, self.comp, _M.MAV_FRAME_LOCAL_NED,
+            _IGN_VEL | _IGN_ACC | _IGN_YAWRATE,
+            float(n), float(e), float(d), 0, 0, 0, 0, 0, 0, float(yaw), 0)
+
+    def offboard(self):
+        # PX4 custom main mode 6 = OFFBOARD
+        self.m.mav.command_long_send(self.sys, self.comp, _M.MAV_CMD_DO_SET_MODE, 0,
+                                     _M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, 6, 0, 0, 0, 0, 0)
+
+    def land(self):
+        self.m.mav.command_long_send(self.sys, self.comp, _M.MAV_CMD_NAV_LAND, 0,
+                                     0, 0, 0, 0, 0, 0, 0)

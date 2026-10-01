@@ -1,0 +1,56 @@
+# Every parameter, in one place, with provenance:
+#   MEASURED   read off an SDF, a camera_info, or ground truth - re-measure, do not edit
+#   IDENTIFIED fitted to data
+#   DERIVED    computed from the above by a stated rule
+#   CHOSEN     free design parameter - these are the tuning knobs
+#   DESIGN     a mechanism target, used only for scoring
+
+control:
+  k: 0.9351             # DERIVED   50 deg phase margin on the plant below; crossover 0.897 rad/s
+  tau_ff: 0.0           # CHOSEN    feedforward lead on the carrier acceleration, s (0 = velocity only)
+  max_v: 2.0            # CHOSEN    horizontal command clamp, m/s
+  vision_max_age: 0.5   # CHOSEN    a detection older than this is not a measurement, s
+
+descent:
+  hover_alt: 2.5        # CHOSEN    m; the 150 mm marker is 32 px here, floor is ~18
+  track_s: 15.0         # CHOSEN    settle at hover before descending, s
+  rate: 0.25            # CHOSEN    m/s
+  cutoff_alt: 0.45      # MEASURED  lowest altitude the marker still decodes; below it the loop is open
+
+carrier:
+  speed: 0.75           # CHOSEN    m/s body-forward
+  yaw_rate: 0.0         # CHOSEN    rad/s; 0.15 for the turning case
+
+camera:                 # MEASURED  from the live camera_info of mono_cam, 1280x960, hfov 1.74 rad
+  fx: 539.936
+  cx: 640.0
+  cy: 480.0
+  width: 1280
+  height: 960
+
+marker:
+  id: 7                 # CHOSEN    DICT_4X4_50
+  size: 0.150           # MEASURED  black square, = 6/8 of the 0.200 m sheet in carrier/model.sdf
+
+vehicle:                # MEASURED  x500_mono_cam_down and x500_base model.sdf
+  cam_z: 0.100          #   camera above base_link, no horizontal lever arm
+  skid_len: 0.250       #   base_link_collision_3/4, along body x
+  skid_sep: 0.264       #   centre to centre
+  skid_drop: 0.227      #   underside below base_link
+  deck_top: 0.305       #   deck surface above the carrier's rover origin, carrier/model.sdf
+
+plant:                  # IDENTIFIED through the uXRCE-DDS command path. RE-VERIFY on the
+  wn: 3.0               # MAVLink path before trusting k: one velocity step, tools/velstep.
+  zeta: 0.85
+  t_dead: 0.211
+
+mechanism:
+  capture_x: 0.630      # DESIGN    rear roof area, along the carrier
+  capture_y: 0.540      # DESIGN    across
+  skid_sep_design: 0.224  # DESIGN  the airframe above is 40 mm wider than this
+
+sim:
+  world: landing
+  drone_model: x500_mono_cam_down_0
+  carrier_model: carrier
+  rate_hz: 20

@@ -1,0 +1,67 @@
+"""Pixel -> metric offset to the marker, in PX4's local NED frame.
+
+Everything here is NED (x north, y east, z down) with an FRD body, which is what
+PX4 reports and accepts. The previous stack mixed ENU labels onto NED vectors and
+carried the mismatch as a documented latent bug; working in one frame removes it.
+
+Range comes from the marker's APPARENT SIZE, not from altitude:
+
+    R = fx * marker_size / apparent_px
+
+so there is no altitude datum to get wrong. The marker centre is then R along the
+unit ray through its pixel, rotated into NED by the vehicle attitude - no ground
+plane assumption either.
+
+CAMERA FRAME, DERIVED FROM THE SDF - VERIFY ON THE FIRST FLIGHT.
+mono_cam is included at pitch +1.5707 with roll and yaw zero. Gazebo's camera
+sensor looks along its own +x with +y left and +z up, and the image has +u right
+(= sensor -y) and +v down (= sensor -z). After the +90 deg pitch the optical axis
+points along body DOWN, sensor +y stays body LEFT, sensor +z becomes body FORWARD.
+Hence in FRD:   +u -> body +y (right),   +v -> body -x (backward),   axis -> +z.
+run.py's `check` phase compares this against ground truth before the loop engages
+and refuses to continue on a sign disagreement, because a swapped axis is exactly
+the class of error the old stack absorbed into a fitted matrix and never found.
+"""
+import numpy as np
+
+
+def quat_to_R(q):
+    """3x3 rotation taking FRD body vectors to NED world, from a (w, x, y, z) quaternion."""
+    w, x, y, z = q
+    return np.array([
+        [1 - 2*(y*y + z*z),     2*(x*y - w*z),     2*(x*z + w*y)],
+        [    2*(x*y + w*z), 1 - 2*(x*x + z*z),     2*(y*z - w*x)],
+        [    2*(x*z - w*y),     2*(y*z + w*x), 1 - 2*(x*x + y*y)]])
+
+
+def yaw_of(q):
+    w, x, y, z = q
+    return float(np.arctan2(2*(w*z + x*y), 1 - 2*(y*y + z*z)))
+
+
+def ray_body(u, v, fx):
+    """Unit FRD direction through pixel offset (u, v) from the principal point."""
+    d = np.array([-v / fx, u / fx, 1.0])
+    return d / np.linalg.norm(d)
+
+
+def marker_offset_ned(u, v, apparent_px, q, fx, marker_size, cam_z):
+    """Vector from the vehicle BODY ORIGIN to the marker centre, NED metres.
+
+    Returns (north, east, down). The horizontal part is the error the loop nulls;
+    `down` is the camera-independent height above the marker, useful as a check.
+    """
+    R = quat_to_R(q)
+    rng = fx * marker_size / apparent_px
+    p_cam = rng * (R @ ray_body(u, v, fx))            # marker rel. camera, NED
+    cam_rel_body = R @ np.array([0.0, 0.0, -cam_z])   # camera is cam_z ABOVE body = -z FRD
+    return cam_rel_body + p_cam
+
+
+def to_carrier_frame(p_ned, carrier_pos_ned, carrier_yaw):
+    """NED point -> (along, left) in the carrier's frame."""
+    d = np.asarray(p_ned[:2]) - np.asarray(carrier_pos_ned[:2])
+    c, s = np.cos(-carrier_yaw), np.sin(-carrier_yaw)
+    along = c*d[0] - s*d[1]
+    east_rot = s*d[0] + c*d[1]
+    return float(along), float(-east_rot)              # NED yaw is clockwise; left = -rotated east

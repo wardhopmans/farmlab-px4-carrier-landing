@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Everything that can be checked without a simulator. Run before the first flight."""
+import os, sys
+import numpy as np, cv2
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from landing import config, control, geometry, vision
+
+C = config.load(); g = lambda d: config.get(C, d)
+fx, cx, cy = g('camera.fx'), g('camera.cx'), g('camera.cy')
+ok = True
+def check(name, cond, detail=''):
+    global ok; ok &= bool(cond); print(f'  [{"ok" if cond else "FAIL"}] {name} {detail}')
+
+# geometry: level vehicle, marker straight below at 2 m -> offset (0,0,+2)
+q0 = (1.0, 0.0, 0.0, 0.0)
+p = geometry.marker_offset_ned(0, 0, fx * 0.15 / 2.0, q0, fx, 0.15, 0.0)
+check('range from apparent size', abs(p[2] - 2.0) < 1e-9, f'down={p[2]:.3f}')
+# +u is body RIGHT = +east at yaw 0;  +v is body BACKWARD = -north
+p = geometry.marker_offset_ned(100, 0, fx * 0.15 / 2.0, q0, fx, 0.15, 0.0)
+check('+u maps to +east (right)', p[1] > 0.1 and abs(p[0]) < 1e-6, f'n={p[0]:+.3f} e={p[1]:+.3f}')
+p = geometry.marker_offset_ned(0, 100, fx * 0.15 / 2.0, q0, fx, 0.15, 0.0)
+check('+v maps to -north (backward)', p[0] < -0.1 and abs(p[1]) < 1e-6, f'n={p[0]:+.3f} e={p[1]:+.3f}')
+# yaw 90 deg (facing east): body right is now SOUTH
+qy = (np.cos(np.pi/4), 0.0, 0.0, np.sin(np.pi/4))
+p = geometry.marker_offset_ned(100, 0, fx * 0.15 / 2.0, qy, fx, 0.15, 0.0)
+check('yaw rotates the mapping', p[0] < -0.1 and abs(p[1]) < 1e-6, f'n={p[0]:+.3f} e={p[1]:+.3f}')
+# camera lever arm: 10 deg roll moves the camera sideways by cam_z*sin(10)
+qr = (np.cos(np.radians(5)), np.sin(np.radians(5)), 0.0, 0.0)
+p0 = geometry.marker_offset_ned(0, 0, fx*0.15/2.0, qr, fx, 0.15, 0.0)
+p1 = geometry.marker_offset_ned(0, 0, fx*0.15/2.0, qr, fx, 0.15, 0.1)
+# a positive roll tips the top of the vehicle to the RIGHT, so a camera above the
+# body moves +east: the lever arm is +cam_z*sin(roll)
+check('camera lever arm applied', abs((p1 - p0)[1] - (+0.1*np.sin(np.radians(10)))) < 1e-9,
+      f'east shift={(p1 - p0)[1]:+.4f}')
+
+# vision on the shipped marker, scaled to 30 px (hover) and 18 px (floor)
+sheet = cv2.imread(os.path.join(os.path.dirname(__file__), '..', 'sim', 'carrier', 'marker.png'), 0)
+for px in (30, 18):
+    canvas = np.full((960, 1280), 255, np.uint8)
+    s = cv2.resize(sheet, (int(px * 8 / 6),) * 2, interpolation=cv2.INTER_AREA)
+    s = cv2.GaussianBlur(s, (0, 0), 0.8)
+    h, w = s.shape; canvas[480-h//2:480-h//2+h, 640-w//2:640-w//2+w] = s
+    det = vision.detect(canvas, g('marker.id'), cx, cy)
+    check(f'marker decodes at {px} px', det is not None and abs(det[2] - px) < 3,
+          f'size={det[2]:.1f}' if det else 'none')
+
+# control: closed loop on the identified plant, unit step, 50 deg PM -> modest overshoot
+t, y = control.sopdt_step(g('control.k'), g('plant.wn'), g('plant.zeta'), g('plant.t_dead'))
+over = (y.max() - 1.0) * 100
+check('k on the identified plant: settles', abs(y[-1] - 1.0) < 0.02, f'final={y[-1]:.3f}')
+check('k on the identified plant: overshoot < 30 %', over < 30, f'{over:.1f} %')
+u = control.law([1.0, 0.0], [0.75, 0.0], 0.9351)
+check('law: u = v_c + k e', abs(u[0] - 1.6851) < 1e-6 and u[1] == 0.0, f'u={u}')
+check('law: clamp', np.linalg.norm(control.law([10, 0], [0, 0], 1.0, max_v=2.0)) <= 2.0 + 1e-9)
+
+print('\nALL OK' if ok else '\nFAILURES above'); sys.exit(0 if ok else 1)
