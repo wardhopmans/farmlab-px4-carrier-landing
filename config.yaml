@@ -6,8 +6,13 @@
 #   DESIGN     a mechanism target, used only for scoring
 
 control:
+  law: p                # CHOSEN    p | pi | pid - feedback terms on the position error
   k: 0.9351             # DERIVED   50 deg phase margin on the plant below; crossover 0.897 rad/s
-  tau_ff: 0.0           # CHOSEN    feedforward lead on the carrier acceleration, s (0 = velocity only)
+  ti: 5.576             # DERIVED   5 / w_c (the previous repo's D1 rule); used by pi, pid
+  td: 0.2               # CHOSEN    s; used by pid. ti/4 would be 1.4 s and amplify detector noise
+  tau_d: 0.2            # CHOSEN    s; first-order filter on the derivative
+  i_max: 0.5            # CHOSEN    m/s the integral term may contribute
+  tau_ff: 0.0           # CHOSEN    lead on the carrier's centripetal acceleration, s (0.63 was D1's value)
   max_v: 2.0            # CHOSEN    horizontal command clamp, m/s
   vision_max_age: 0.5   # CHOSEN    a detection older than this is not a measurement, s
 

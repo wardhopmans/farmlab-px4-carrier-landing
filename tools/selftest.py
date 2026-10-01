@@ -34,7 +34,7 @@ check('camera lever arm applied', abs((p1 - p0)[1] - (+0.1*np.sin(np.radians(10)
       f'east shift={(p1 - p0)[1]:+.4f}')
 
 # vision on the shipped marker, scaled to 30 px (hover) and 18 px (floor)
-sheet = cv2.imread(os.path.join(os.path.dirname(__file__), '..', 'sim', 'carrier', 'marker.png'), 0)
+sheet = cv2.imread(os.path.join(os.path.dirname(__file__), '..', 'sim', 'carrier', 'marker_7.png'), 0)
 for px in (30, 18):
     canvas = np.full((960, 1280), 255, np.uint8)
     s = cv2.resize(sheet, (int(px * 8 / 6),) * 2, interpolation=cv2.INTER_AREA)

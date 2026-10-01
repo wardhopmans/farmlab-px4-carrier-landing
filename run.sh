@@ -1,14 +1,15 @@
 #!/bin/bash
 # One landing run: Gazebo, PX4 SITL, the loop. No ROS, no agent, no bridges.
 #
-#   usage: run.sh <out.csv> [carrier_yaw_rate] [start_fix_error "north,east"]
+#   usage: run.sh <out.csv> [carrier_yaw_rate] [start_fix_error "north,east" | -] [law p|pi|pid]
+#   MISSION=velstep run.sh out.csv   re-identifies the plant instead of landing
 #
 # Three processes. PX4 attaches to the already-running Gazebo world by itself (it
 # scans gz topics for /world/*/clock), so nothing is copied into the PX4 tree; the
 # carrier model is found through GZ_SIM_RESOURCE_PATH.
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-OUT=$(realpath -m "${1:?out.csv}"); YAWR=${2:-}; SERR=${3:-}
+OUT=$(realpath -m "${1:?out.csv}"); YAWR=${2:-}; SERR=${3:-}; LAW=${4:-}
 PX4=$HOME/PX4-Autopilot; B=$PX4/build/px4_sitl_default/bin
 export GZ_SIM_RESOURCE_PATH=$HERE/sim:$PX4/Tools/simulation/gz/models
 export GZ_IP=127.0.0.1
@@ -52,7 +53,7 @@ sleep 8   # the old harness needed this long before the EKF would let it arm
 "$B/px4-commander" arm >/dev/null 2>&1; sleep 2
 "$B/px4-commander" takeoff >/dev/null 2>&1
 
-cd "$HERE" && python3 -m landing.run "$OUT" ${YAWR:-0.0} $SERR 2>&1 | tee "${OUT%.csv}.log"
+cd "$HERE" && python3 -m landing.run "$OUT" ${YAWR:-0.0} ${SERR:--} $LAW 2>&1 | tee "${OUT%.csv}.log"
 rc=${PIPESTATUS[0]}
 cleanup
 echo "[run] exit $rc  ->  $OUT"

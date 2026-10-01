@@ -128,7 +128,7 @@ class Gz:
         if o is None:
             return None
         yaw_ned = math.pi / 2 - o[3]
-        return (o[1] * math.cos(yaw_ned), o[1] * math.sin(yaw_ned), yaw_ned)
+        return (o[1] * math.cos(yaw_ned), o[1] * math.sin(yaw_ned), yaw_ned, -o[2])   # NED yaw rate = -ENU
 
     def carrier_reported_ned(self, start_enu, start_error_ned=(0.0, 0.0)):
         """Where the carrier SAYS it is: known start fix + odometry, NED. The odom

@@ -20,7 +20,7 @@ from .io_gz import Gz, enu_to_ned, yaw_enu_to_ned
 from .io_px4 import Px4
 
 
-def main(out, yaw_rate=None, start_error=None):
+def main(out, yaw_rate=None, start_error=None, law=None):
     C = config.load(); g = lambda d: config.get(C, d)
     fx, cx, cy = g('camera.fx'), g('camera.cx'), g('camera.cy')
     # markers on v1's principle: the one AT the aim point is terminal and preferred;
@@ -31,6 +31,10 @@ def main(out, yaw_rate=None, start_error=None):
     order = [aim_id] + [i for i in markers if i != aim_id]
     cam_xyz, skid_drop, deck_top = g('vehicle.cam_xyz'), g('vehicle.skid_drop'), g('vehicle.deck_top')
     k, max_v, max_age = g('control.k'), g('control.max_v'), g('control.vision_max_age')
+    law = law or g('control.law'); tau_ff = g('control.tau_ff')
+    fb = control.Feedback(k, law, g('control.ti'), g('control.td'), g('control.tau_d'), g('control.i_max'))
+    mission = os.environ.get('MISSION', 'land')         # 'velstep' re-identifies the plant
+    print(f'[run] law {law}  k {k}  ti {g("control.ti")}  td {g("control.td")}  tau_ff {tau_ff}  mission {mission}')
     v_fwd = g('carrier.speed'); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
     start_enu = g('carrier.start_enu')
     start_err = start_error if start_error is not None else g('cooperative.start_error_ned')
@@ -49,7 +53,7 @@ def main(out, yaw_rate=None, start_error=None):
     wr.writerow(['t', 't_sim', 'n_frames', 'phase', 'marker', 'u_px', 'v_px', 'size_px', 'vis_age', 'det_t',
                  'e_n', 'e_e', 'e_d', 'vc_n', 'vc_e', 'u_n', 'u_e', 'u_d',
                  'alt', 'yaw', 'gt_dn', 'gt_de', 'gt_dd', 'gt_dyaw',
-                 'gt_cn', 'gt_ce', 'gt_cd', 'gt_cyaw', 'loop_closed'])
+                 'gt_cn', 'gt_ce', 'gt_cd', 'gt_cyaw', 'loop_closed', 'ekf_vn', 'ekf_ve'])
 
     # Cooperative channel: the carrier reports its heading (a carrier has a compass;
     # the previous stack read it from the rover's odometry) and its commanded speed,
@@ -60,7 +64,7 @@ def main(out, yaw_rate=None, start_error=None):
     phase, t0, t_phase = 'connect', time.time(), time.time()
     last_vis, last_vis_t, used = None, -1.0, -1
     contact = None; last_frame_t = -1.0
-    check_buf = []; acquired = None; closed_in = False
+    check_buf = []; acquired = None; closed_in = False; t_sim_prev = None
 
     def truth(name, at=None):
         p = gz.truth(name) if at is None else gz.truth_at(name, at)
@@ -86,6 +90,8 @@ def main(out, yaw_rate=None, start_error=None):
         if det is not None and det_t != last_vis_t:
             last_vis, last_vis_t = det, det_t
         t_sim = gz.sim_time()
+        dts = (t_sim - t_sim_prev) if (t_sim_prev is not None and 0 < t_sim - t_sim_prev < 1) else dt
+        t_sim_prev = t_sim
         vis_age = (t_sim - last_vis_t) if last_vis is not None else 99.0
         fresh = last_vis is not None and vis_age <= max_age
         gd = truth(drone_name); gc = truth(carrier_name)
@@ -103,6 +109,7 @@ def main(out, yaw_rate=None, start_error=None):
                 e = None
         vc = np.array([od[0], od[1]]) if (od is not None and phase in ('track', 'descend', 'done')) \
             else np.zeros(2)
+        ac = control.centripetal_ned(od[0], od[1], od[3]) if od is not None else None
 
         u = np.zeros(2); u_d = 0.0; closed = False
 
@@ -115,6 +122,16 @@ def main(out, yaw_rate=None, start_error=None):
             if alt > 1.0 and gc is not None and time.time() - t_phase > 1.5:
                 px4.offboard(); phase, t_phase = 'transit', time.time()
                 print(f'[run] airborne at {alt:.2f} m, offboard engaged')
+
+        elif phase == 'transit' and mission == 'velstep':
+            # Plant identification: +-0.6 m/s square wave on the east velocity, 5 s a
+            # half period, 4 periods, altitude held. The log's u_e against the EKF
+            # velocity and the ground-truth velocity is what tools/sysid_fit.py fits.
+            tt = time.time() - t_phase
+            u = np.array([0.0, 0.6 if int(tt / 5.0) % 2 == 0 else -0.6])
+            px4.send_velocity_alt(u[0], u[1], -g('descent.hover_alt'), yaw_cmd)
+            if tt > 40.0:
+                px4.land(); fh.close(); print('[run] velstep complete'); return 0
 
         elif phase == 'transit':
             # The carrier is already moving. Fly to where it REPORTS its aim point is;
@@ -185,7 +202,10 @@ def main(out, yaw_rate=None, start_error=None):
             gz.drive(v_fwd, w)
             alt_cmd, want_closed = desc.step(t, alt)
             closed = want_closed and e is not None
-            u = control.law(e[:2], vc, k, max_v=max_v) if closed else vc.copy()
+            if closed:
+                u = control.law(e[:2], vc, k, ac, tau_ff, max_v, fb, last_vis_t, dts)
+            else:
+                fb.reset(); u = vc.copy()
             if alt_cmd is not None:                   # hold altitude (track, or vision lost above cutoff)
                 px4.send_velocity_alt(u[0], u[1], -alt_cmd, yaw_cmd); u_d = 0.0
             else:
@@ -223,6 +243,7 @@ def main(out, yaw_rate=None, start_error=None):
         for gt in (gd, gc):
             row += ([*(f'{x:.4f}' for x in gt[0]), f'{gt[1]:.4f}'] if gt else ['nan'] * 4)
         row.append(int(closed))
+        row += [f'{px4.vel[0]:.3f}', f'{px4.vel[1]:.3f}'] if px4.vel else ['nan', 'nan']
         wr.writerow(row)
         if time.time() - t0 > 400:
             print('[run] wall-clock guard'); px4.land(); fh.close(); return 2
@@ -258,6 +279,7 @@ def _rpy(q):
 if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else 'results/run.csv'
     yr = float(sys.argv[2]) if len(sys.argv) > 2 else None
-    se = [float(v) for v in sys.argv[3].split(',')] if len(sys.argv) > 3 else None   # "north,east" metres
-    rc = main(out, yr, se)
+    se = [float(v) for v in sys.argv[3].split(',')] if len(sys.argv) > 3 and sys.argv[3] != '-' else None   # "north,east"
+    lw = sys.argv[4] if len(sys.argv) > 4 else None                                   # p | pi | pid
+    rc = main(out, yr, se, lw)
     sys.stdout.flush(); os._exit(rc or 0)
