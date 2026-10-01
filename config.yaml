@@ -37,7 +37,7 @@ vehicle:                # MEASURED  x500_mono_cam_down and x500_base model.sdf
   skid_len: 0.250       #   base_link_collision_3/4, along body x
   skid_sep: 0.264       #   centre to centre
   skid_drop: 0.227      #   underside below base_link
-  deck_top: 0.305       #   deck surface above the carrier's rover origin, carrier/model.sdf
+  deck_top: 0.301       #   deck surface above the carrier model origin (ground), carrier/model.sdf
 
 plant:                  # IDENTIFIED through the uXRCE-DDS command path. RE-VERIFY on the
   wn: 3.0               # MAVLink path before trusting k: one velocity step, tools/velstep.

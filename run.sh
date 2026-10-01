@@ -14,13 +14,22 @@ export GZ_SIM_RESOURCE_PATH=$HERE/sim:$PX4/Tools/simulation/gz/models
 export GZ_IP=127.0.0.1
 mkdir -p "$(dirname "$OUT")"
 
-cleanup () { pkill -f "gz sim" 2>/dev/null; pkill -x px4 2>/dev/null; sleep 1; }
+# Kill by exact name or by a pattern that cannot match this script's own argv:
+# `gz si[m]` matches "gz sim" but the literal string "gz si[m]" does not match
+# itself. A plain `pkill -f "gz sim"` killed the shell that invoked it.
+cleanup () {
+  pkill -9 -x px4 2>/dev/null
+  for p in $(pgrep -f 'gz si[m]'); do kill -9 "$p" 2>/dev/null; done
+  sleep 1
+}
 cleanup
 
 gz sim -r -s --verbose=1 "$HERE/sim/world.sdf" > "${OUT%.csv}_gz.log" 2>&1 &
 sleep 5
+# `tail -f /dev/null |` keeps PX4's console shell fed: on a closed stdin it
+# re-prompts in a tight loop, 237 MB of "pxh>" a minute, and eats a core.
 ( cd "$PX4" && HEADLESS=1 PX4_GZ_MODEL_POSE="0,0,0.3,0,0,0" \
-    make px4_sitl gz_x500_mono_cam_down > "${OUT%.csv}_px4.log" 2>&1 ) &
+    bash -c 'tail -f /dev/null | make px4_sitl gz_x500_mono_cam_down' > "${OUT%.csv}_px4.log" 2>&1 ) &
 for i in $(seq 1 40); do "$B/px4-param" show COM_POWER_COUNT >/dev/null 2>&1 && break; sleep 1; done
 
 # Preflight. Carried over verbatim from ~500 runs of the previous harness: without
@@ -32,7 +41,7 @@ for kv in "CAL_MAG0_XOFF 0" "CAL_MAG0_YOFF 0" "CAL_MAG0_ZOFF 0" "EKF2_MAG_CHECK 
           "MPC_XY_VEL_P_ACC 1.8" "MPC_XY_VEL_D_ACC 0.2" "MPC_XY_VEL_I_ACC 0.4"; do
   "$B/px4-param" set $kv >/dev/null 2>&1
 done
-sleep 4
+sleep 8   # the old harness needed this long before the EKF would let it arm
 # Takeoff with PX4's own commander: the API takeoff did not lift this vehicle in
 # the previous stack and the commander always has. run.py takes over airborne.
 "$B/px4-commander" arm >/dev/null 2>&1; sleep 2

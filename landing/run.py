@@ -30,7 +30,8 @@ def main(out, yaw_rate=None):
     dt = 1.0 / g('sim.rate_hz')
     drone_name, carrier_name = g('sim.drone_model'), g('sim.carrier_model')
 
-    gz = Gz(g('sim.world'), drone_name, carrier_name)
+    gz = Gz(g('sim.world'), drone_name, carrier_name,
+            on_frame=lambda gray, _t: vision.detect(gray, mid, cx, cy))
     px4 = Px4()
     desc = control.Descent(g('descent.hover_alt'), g('descent.track_s'),
                            g('descent.rate'), g('descent.cutoff_alt'))
@@ -66,14 +67,12 @@ def main(out, yaw_rate=None):
         pos = np.array(px4.pos); q = px4.q; alt = -pos[2]
         yaw_cmd = geometry.yaw_of(q) if phase == 'connect' else 0.0
 
-        # ---------------- vision
-        frame, ft = gz.latest_frame()
-        if frame is not None and ft != last_frame_t:
-            last_frame_t = ft
-            det = vision.detect(frame, mid, cx, cy)
-            if det:
-                last_vis, last_vis_t = det, t
-        vis_age = t - last_vis_t
+        # ---------------- vision: detected in the frame thread; age is in SIM time
+        det, det_t = gz.latest_detection()
+        if det is not None and det_t != last_vis_t:
+            last_vis, last_vis_t = det, det_t
+        _, ft = gz.latest_frame()
+        vis_age = (ft - last_vis_t) if last_vis is not None else 99.0
         fresh = last_vis is not None and vis_age <= max_age
         e = geometry.marker_offset_ned(*last_vis, q, fx, msize, cam_z) if fresh else None
 
@@ -88,6 +87,9 @@ def main(out, yaw_rate=None):
         # ---------------- phases
         if phase == 'connect':
             px4.send_position(pos[0], pos[1], pos[2], yaw_cmd)
+            if time.time() - t_phase > 60:
+                print(f'[run] ABORT: not airborne after 60 s (alt {alt:.2f} m) - takeoff failed')
+                fh.close(); return 4
             if alt > 1.0 and gc is not None and time.time() - t_phase > 1.5:
                 px4.offboard(); phase, t_phase = 'transit', time.time()
                 print(f'[run] airborne at {alt:.2f} m, offboard engaged')
@@ -100,17 +102,19 @@ def main(out, yaw_rate=None):
                 print('[run] above the marker with vision, running the frame check')
 
         elif phase == 'check':
-            px4.send_position(gc[0][0], gc[0][1], -g('descent.hover_alt'), 0.0)
+            # square of +-0.3 m around the marker, 2 s a corner, so both axes sweep
+            corner = [(0.3, 0), (0, 0.3), (-0.3, 0), (0, -0.3)][int((time.time() - t_phase) / 2.0) % 4]
+            px4.send_position(gc[0][0] + corner[0], gc[0][1] + corner[1], -g('descent.hover_alt'), 0.0)
             if fresh and gd is not None:
                 check_buf.append((e[:2], (gc[0] - gd[0])[:2]))
-            if time.time() - t_phase > 3.0:
+            if time.time() - t_phase > 8.0:
                 V = np.array([a for a, _ in check_buf]); T = np.array([b for _, b in check_buf])
-                ok = len(V) > 10
+                ok = len(V) > 20
                 report = []
                 for ax, name in ((0, 'north'), (1, 'east')):
-                    sl = float(np.polyfit(T[:, ax], V[:, ax], 1)[0]) if ok and np.ptp(T[:, ax]) > 0.02 else float('nan')
-                    report.append(f'{name}: vision/truth slope {sl:+.2f}')
-                    if ok and np.isfinite(sl) and sl < 0:
+                    sl = float(np.polyfit(T[:, ax], V[:, ax], 1)[0]) if ok and np.ptp(T[:, ax]) > 0.1 else float('nan')
+                    report.append(f'{name}: vision/truth slope {sl:+.2f} over {np.ptp(T[:, ax]) if ok else 0:.2f} m')
+                    if not (ok and np.isfinite(sl) and 0.5 < sl < 1.5):
                         ok = False
                 print('[run] FRAME CHECK ' + ('OK   ' if ok else 'FAIL ') + '; '.join(report))
                 if not ok:

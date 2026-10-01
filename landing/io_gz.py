@@ -15,10 +15,12 @@ from gz.msgs10.twist_pb2 import Twist
 
 
 class Gz:
-    def __init__(self, world, drone_model, carrier_model):
+    def __init__(self, world, drone_model, carrier_model, on_frame=None):
         self.node = Node()
         self.lock = threading.Lock()
         self.frame = None; self.frame_t = -1.0
+        self.on_frame = on_frame                        # called with (gray, stamp) per frame
+        self.det = None; self.det_t = -1.0; self.n_frames = 0
         self.gt = {}                                    # name -> (x,y,z,qw,qx,qy,qz) ENU
         self.drone, self.carrier = drone_model, carrier_model
         cam = (f'/world/{world}/model/{drone_model}/link/camera_link/sensor/imager/image')
@@ -33,9 +35,13 @@ class Gz:
         except ValueError:
             return
         g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        stamp = m.header.stamp.sec + m.header.stamp.nsec * 1e-9
+        det = self.on_frame(g, stamp) if self.on_frame else None
         with self.lock:
-            self.frame = g
-            self.frame_t = m.header.stamp.sec + m.header.stamp.nsec * 1e-9
+            self.frame, self.frame_t = g, stamp
+            self.n_frames += 1
+            if det is not None:
+                self.det, self.det_t = det, stamp
 
     def _on_pose(self, m):
         with self.lock:
@@ -48,6 +54,10 @@ class Gz:
     def latest_frame(self):
         with self.lock:
             return self.frame, self.frame_t
+
+    def latest_detection(self):
+        with self.lock:
+            return self.det, self.det_t
 
     def truth(self, name):
         with self.lock:
