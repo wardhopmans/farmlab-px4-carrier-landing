@@ -33,6 +33,12 @@ p1 = geometry.marker_offset_ned(0, 0, fx*0.15/2.0, qr, fx, 0.15, [0, 0, -0.1])
 check('camera lever arm applied', abs((p1 - p0)[1] - (+0.1*np.sin(np.radians(10)))) < 1e-9,
       f'east shift={(p1 - p0)[1]:+.4f}')
 
+# carrier frame -> NED: heading east, 1 m to the LEFT is 1 m NORTH
+v = geometry.carrier_to_ned(0.0, 1.0, np.pi/2)
+check('carrier-frame left is north when heading east', abs(v[0]-1) < 1e-9 and abs(v[1]) < 1e-9, f'ned={v.round(3)}')
+a, l = geometry.to_carrier_frame(np.r_[geometry.carrier_to_ned(0.3, -0.2, 0.7), 0.0], np.zeros(3), 0.7)
+check('carrier frame round trip', abs(a-0.3) < 1e-9 and abs(l+0.2) < 1e-9, f'({a:.3f}, {l:.3f})')
+
 # vision on the shipped marker, scaled to 30 px (hover) and 18 px (floor)
 sheet = cv2.imread(os.path.join(os.path.dirname(__file__), '..', 'sim', 'carrier', 'marker_7.png'), 0)
 for px in (30, 18):

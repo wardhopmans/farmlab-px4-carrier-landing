@@ -58,6 +58,18 @@ def marker_offset_ned(u, v, apparent_px, q, fx, marker_size, cam_xyz):
     return cam_rel_body + p_cam
 
 
+def carrier_to_ned(along, left, yaw):
+    """A carrier-frame offset (along the heading, to its LEFT) as a NED vector.
+
+    NED is x north, y east, z DOWN: the left-hand normal of a heading psi is
+    (sin psi, -cos psi), not the (-sin psi, cos psi) of an ENU frame. Getting this
+    wrong mirrors every marker's lever arm - a constant offset on a straight carrier
+    and a rotating one in a turn, which is how the frame check caught it.
+    """
+    c, s = np.cos(yaw), np.sin(yaw)
+    return np.array([along * c + left * s, along * s - left * c])
+
+
 def to_carrier_frame(p_ned, carrier_pos_ned, carrier_yaw):
     """NED point -> (along, left) in the carrier's frame."""
     d = np.asarray(p_ned[:2]) - np.asarray(carrier_pos_ned[:2])

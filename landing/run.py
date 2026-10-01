@@ -102,9 +102,8 @@ def main(out, yaw_rate=None, start_error=None, law=None):
                 mk = markers[used]
                 e = geometry.marker_offset_ned(*last_vis[used], q, fx, mk['size'], cam_xyz)
                 # lever arm from this marker to the aim point, carrier frame -> NED
-                along, left = mk['x'] - aim[0], mk['y'] - aim[1]
-                c_, s_ = math.cos(od[2]), math.sin(od[2])
-                e = e - np.array([along*c_ - left*s_, along*s_ + left*c_, 0.0])
+                lever = geometry.carrier_to_ned(mk['x'] - aim[0], mk['y'] - aim[1], od[2])
+                e = e - np.array([lever[0], lever[1], 0.0])
             else:
                 e = None
         vc = np.array([od[0], od[1]]) if (od is not None and phase in ('track', 'descend', 'done')) \
@@ -139,8 +138,7 @@ def main(out, yaw_rate=None, start_error=None, law=None):
             gz.drive(v_fwd, w)
             rep = gz.carrier_reported_ned(start_enu, start_err)
             if rep is not None and od is not None:
-                c_, s_ = math.cos(od[2]), math.sin(od[2])
-                tgt = np.array([rep[0] + aim[0]*c_ - aim[1]*s_, rep[1] + aim[0]*s_ + aim[1]*c_])
+                tgt = np.array(rep) + geometry.carrier_to_ned(aim[0], aim[1], od[2])
                 px4.send_position(tgt[0], tgt[1], -g('descent.hover_alt'), yaw_cmd)
             if e is not None:
                 dist = float(np.linalg.norm((gc[0] - gd[0])[:2])) if (gc and gd) else float('nan')
@@ -170,16 +168,14 @@ def main(out, yaw_rate=None, start_error=None, law=None):
                 closed_in = True                   # the square itself may exceed 0.5 m; do not reset
                 # square of +-0.3 m around the (moving) aim point, 2 s a corner, so both axes
                 # sweep. Ground truth here is a DIAGNOSTIC of the camera frame, not guidance.
-                c_, s_ = math.cos(gc[1]), math.sin(gc[1])
-                tgt = gc[0] + np.array([aim[0]*c_ - aim[1]*s_, aim[0]*s_ + aim[1]*c_, 0.0])
+                tgt = gc[0] + np.r_[geometry.carrier_to_ned(aim[0], aim[1], gc[1]), 0.0]
                 corner = [(0.3, 0), (0, 0.3), (-0.3, 0), (0, -0.3)][int((time.time() - t_phase) / 2.0) % 4]
                 px4.send_position(tgt[0] + corner[0], tgt[1] + corner[1], -g('descent.hover_alt'), yaw_cmd)
                 if e is not None and det_t != getattr(main, '_last_ck', None):
                     main._last_ck = det_t
                     gd_at, gc_at = truth(drone_name, det_t), truth(carrier_name, det_t)
                     if gd_at and gc_at:
-                        ca, sa = math.cos(gc_at[1]), math.sin(gc_at[1])
-                        aim_w = gc_at[0] + np.array([aim[0]*ca - aim[1]*sa, aim[0]*sa + aim[1]*ca, 0.0])
+                        aim_w = gc_at[0] + np.r_[geometry.carrier_to_ned(aim[0], aim[1], gc_at[1]), 0.0]
                         check_buf.append((e[:2], (aim_w - gd_at[0])[:2]))
                 if time.time() - t_phase > 8.0:
                     V = np.array([a for a, _ in check_buf]); T = np.array([b for _, b in check_buf])
