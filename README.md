@@ -62,6 +62,8 @@ Flown. Eight flights on 2026-10-01; the first seven found harness faults, none i
 | 2–5 | 46, 24, 9, 43 mm | detector succeeding on only ~10 % of frames at every altitude |
 | 6–7 | — / 62 mm | frames dumped: the marker's white quiet zone rendered mid-grey, so the candidate square became the 0.2 m sheet |
 | **8** | **15 mm** | marker as a rough dielectric (`metalness 0`): detection 83 % of frames, vision fresh 100 %, loop closed through the whole descent, range ratio 1.02 flat from 2.4 m to 0.3 m, frame-check scale 0.92/1.00 |
+| turn 1 | miss, 7.5 m | feedforward heading dead-reckoned per wall-clock tick ran 25 % fast against a sim at RTF 0.73; the vertical-only touchdown test fired in mid-air |
+| **turn 2** | **73 mm** | carrier reports its heading; touchdown must be over the deck. Detection 84 %, loop closed 197/197, feedforward heading error 0.00°. The 73 mm is **outside** the turn, 4 mm along-track - the velocity-lag effect a feedforward without the centripetal term predicts (~60 mm), not the inside bias the previous stack measured |
 
 **The marker layout is not v1's.** One 150 mm marker at the aim point is a different
 deck from the three-tag v1 layout the D9 comparison was run on, so these numbers are a

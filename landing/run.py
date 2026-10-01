@@ -43,9 +43,12 @@ def main(out, yaw_rate=None):
                  'alt', 'yaw', 'gt_dn', 'gt_de', 'gt_dd', 'gt_dyaw',
                  'gt_cn', 'gt_ce', 'gt_cd', 'gt_cyaw', 'loop_closed'])
 
-    # cooperative channel: the carrier knows what it was told. Heading is the
-    # integral of the commanded yaw rate - no ground truth in the loop.
-    car_yaw_ned = None
+    # Cooperative channel: the carrier reports its heading (a carrier has a compass;
+    # the previous stack read it from the rover's odometry) and its commanded speed,
+    # which a kinematic carrier achieves exactly. Nothing else about the carrier
+    # reaches the law. Dead-reckoning the heading from the commanded yaw rate was
+    # tried first and ran 25 % fast: it integrated per wall-clock tick against a
+    # simulation at RTF 0.73.
     phase, t0, t_phase = 'connect', time.time(), time.time()
     last_vis, last_vis_t = None, -1.0
     contact = None; last_frame_t = -1.0
@@ -77,10 +80,8 @@ def main(out, yaw_rate=None):
         e = geometry.marker_offset_ned(*last_vis, q, fx, msize, cam_z) if fresh else None
 
         gd = truth(drone_name); gc = truth(carrier_name)
-        if car_yaw_ned is None and gc is not None:
-            car_yaw_ned = gc[1]                       # initial heading is the only thing read once
-        vc = np.array([v_fwd * math.cos(car_yaw_ned), v_fwd * math.sin(car_yaw_ned)]) \
-            if (car_yaw_ned is not None and phase in ('track', 'descend', 'done')) else np.zeros(2)
+        vc = np.array([v_fwd * math.cos(gc[1]), v_fwd * math.sin(gc[1])]) \
+            if (gc is not None and phase in ('track', 'descend', 'done')) else np.zeros(2)
 
         u = np.zeros(2); u_d = 0.0; closed = False
 
@@ -128,7 +129,7 @@ def main(out, yaw_rate=None):
                 print(f'[run] tracking; carrier {v_fwd} m/s, yaw rate {w} rad/s')
 
         elif phase in ('track', 'descend'):
-            gz.drive(v_fwd, w); car_yaw_ned += w * dt
+            gz.drive(v_fwd, w)
             alt_cmd, want_closed = desc.step(t, alt)
             closed = want_closed and fresh
             u = control.law(e[:2], vc, k, max_v=max_v) if closed else vc.copy()
@@ -143,14 +144,17 @@ def main(out, yaw_rate=None):
                 clear = (-gd[0][2] - skid_drop) - (-gc[0][2] + deck_top)
                 if clear <= 0.005 and contact is None:
                     contact = _contact(t, gd, gc, q, C)
+                    half = 0.30 + 0.05                # deck is 0.60 m square; 5 cm of skid may overhang
+                    contact['miss'] = any(abs(x) > half or abs(y) > half
+                                          for side in contact['skids'].values() for x, y in side)
                     with open(out[:-4] + '_contact.json', 'w') as cf:
                         json.dump(contact, cf, indent=1)
-                    print(f'[run] TOUCHDOWN  centre->marker {contact["centre_to_marker_mm"]:.0f} mm, '
-                          f'clearance {clear*1000:+.0f} mm'); t_phase = time.time()
-                    phase = 'done'
+                    print(f'[run] {"MISS" if contact["miss"] else "TOUCHDOWN"}  centre->marker '
+                          f'{contact["centre_to_marker_mm"]:.0f} mm, clearance {clear*1000:+.0f} mm')
+                    t_phase = time.time(); phase = 'done'
 
         elif phase == 'done':
-            gz.drive(v_fwd, w); car_yaw_ned += w * dt
+            gz.drive(v_fwd, w)
             px4.send_velocity(vc[0], vc[1], 0.3, 0.0)
             if time.time() - t_phase > 2.0:
                 gz.drive(0.0, 0.0); px4.land(); fh.close()
@@ -200,4 +204,5 @@ def _rpy(q):
 if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else 'results/run.csv'
     yr = float(sys.argv[2]) if len(sys.argv) > 2 else None
-    sys.exit(main(out, yr))
+    rc = main(out, yr)
+    sys.stdout.flush(); os._exit(rc or 0)
