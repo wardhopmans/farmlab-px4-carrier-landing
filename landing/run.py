@@ -20,7 +20,7 @@ from .io_gz import Gz, enu_to_ned, yaw_enu_to_ned
 from .io_px4 import Px4
 
 
-def main(out, yaw_rate=None):
+def main(out, yaw_rate=None, start_error=None):
     C = config.load(); g = lambda d: config.get(C, d)
     fx, cx, cy = g('camera.fx'), g('camera.cx'), g('camera.cy')
     # markers on v1's principle: the one AT the aim point is terminal and preferred;
@@ -32,6 +32,9 @@ def main(out, yaw_rate=None):
     cam_xyz, skid_drop, deck_top = g('vehicle.cam_xyz'), g('vehicle.skid_drop'), g('vehicle.deck_top')
     k, max_v, max_age = g('control.k'), g('control.max_v'), g('control.vision_max_age')
     v_fwd = g('carrier.speed'); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
+    start_enu = g('carrier.start_enu')
+    start_err = start_error if start_error is not None else g('cooperative.start_error_ned')
+    acq_timeout = g('cooperative.acquire_timeout_s')
     dt = 1.0 / g('sim.rate_hz')
     drone_name, carrier_name = g('sim.drone_model'), g('sim.carrier_model')
 
@@ -57,7 +60,7 @@ def main(out, yaw_rate=None):
     phase, t0, t_phase = 'connect', time.time(), time.time()
     last_vis, last_vis_t, used = None, -1.0, -1
     contact = None; last_frame_t = -1.0
-    check_buf = []
+    check_buf = []; acquired = None; closed_in = False
 
     def truth(name, at=None):
         p = gz.truth(name) if at is None else gz.truth_at(name, at)
@@ -114,41 +117,69 @@ def main(out, yaw_rate=None):
                 print(f'[run] airborne at {alt:.2f} m, offboard engaged')
 
         elif phase == 'transit':
-            c_, s_ = math.cos(gc[1]), math.sin(gc[1])
-            tgt = gc[0] + np.array([aim[0]*c_ - aim[1]*s_, aim[0]*s_ + aim[1]*c_, 0.0])
-            d = -g('descent.hover_alt')
-            px4.send_position(tgt[0], tgt[1], d, yaw_cmd)
-            if e is not None and np.linalg.norm(pos[:2] - tgt[:2]) < 0.4 and abs(-pos[2] - g('descent.hover_alt')) < 0.3:
+            # The carrier is already moving. Fly to where it REPORTS its aim point is;
+            # the moment a marker is seen, the vehicle is acquired and vision takes over.
+            gz.drive(v_fwd, w)
+            rep = gz.carrier_reported_ned(start_enu, start_err)
+            if rep is not None and od is not None:
+                c_, s_ = math.cos(od[2]), math.sin(od[2])
+                tgt = np.array([rep[0] + aim[0]*c_ - aim[1]*s_, rep[1] + aim[0]*s_ + aim[1]*c_])
+                px4.send_position(tgt[0], tgt[1], -g('descent.hover_alt'), yaw_cmd)
+            if e is not None:
+                dist = float(np.linalg.norm((gc[0] - gd[0])[:2])) if (gc and gd) else float('nan')
+                rep_err = float(np.linalg.norm(np.array(rep) - gc[0][:2])) if (rep and gc) else float('nan')
+                acquired = {'t_acquire_s': time.time() - t_phase, 'range_at_acquire_m': dist,
+                            'reported_position_error_m': rep_err, 'marker': used}
+                print(f'[run] ACQUIRED marker {used} after {acquired["t_acquire_s"]:.1f} s, '
+                      f'{dist:.2f} m from the carrier; reported position was {rep_err:.2f} m off')
                 phase, t_phase = 'check', time.time(); check_buf = []
-                print('[run] above the marker with vision, running the frame check')
+            elif time.time() - t_phase > acq_timeout:
+                print(f'[run] MISS: no marker seen within {acq_timeout:.0f} s of the approach')
+                with open(out[:-4] + '_contact.json', 'w') as cf:
+                    json.dump({'miss': True, 'acquired': False, 'reason': 'not acquired'}, cf, indent=1)
+                gz.drive(0.0, 0.0); px4.land(); fh.close(); return 5
 
         elif phase == 'check':
-            # square of +-0.3 m around the marker, 2 s a corner, so both axes sweep
-            corner = [(0.3, 0), (0, 0.3), (-0.3, 0), (0, -0.3)][int((time.time() - t_phase) / 2.0) % 4]
-            px4.send_position(tgt[0] + corner[0], tgt[1] + corner[1], -g('descent.hover_alt'), yaw_cmd)
-            if e is not None and det_t != getattr(main, '_last_ck', None):
-                main._last_ck = det_t
-                gd_at, gc_at = truth(drone_name, det_t), truth(carrier_name, det_t)
-                if gd_at and gc_at:
-                    ca, sa = math.cos(gc_at[1]), math.sin(gc_at[1])
-                    aim_w = gc_at[0] + np.array([aim[0]*ca - aim[1]*sa, aim[0]*sa + aim[1]*ca, 0.0])
-                    check_buf.append((e[:2], (aim_w - gd_at[0])[:2]))
-            if time.time() - t_phase > 8.0:
-                V = np.array([a for a, _ in check_buf]); T = np.array([b for _, b in check_buf])
-                ok = len(V) > 20
-                report = []
-                for ax, name in ((0, 'north'), (1, 'east')):
-                    sl = float(np.polyfit(T[:, ax], V[:, ax], 1)[0]) if ok and np.ptp(T[:, ax]) > 0.1 else float('nan')
-                    report.append(f'{name}: vision/truth slope {sl:+.2f} over {np.ptp(T[:, ax]) if ok else 0:.2f} m')
-                    if not (ok and np.isfinite(sl) and 0.5 < sl < 1.5):
-                        ok = False
-                print('[run] FRAME CHECK ' + ('OK   ' if ok else 'FAIL ') + '; '.join(report))
-                if not ok:
-                    print('[run] ABORT: a vision axis disagrees in sign with ground truth. '
-                          'See geometry.py - the camera frame derivation is wrong for this mount.')
-                    px4.land(); fh.close(); sys.exit(3)
-                phase, t_phase = 'track', time.time()
-                print(f'[run] tracking; carrier {v_fwd} m/s, yaw rate {w} rad/s')
+            gz.drive(v_fwd, w)
+            # Close on the aim point with the VISION law first: acquisition happens up
+            # to 3.5 m out, and a frame check regressed during that transit reads the
+            # far-field, fast-moving case it was never designed for (e25 aborted on
+            # 0.49). The square starts once within 0.5 m.
+            if not closed_in and e is not None and np.linalg.norm(e[:2]) > 0.5:
+                u = control.law(e[:2], vc, k, max_v=max_v)
+                px4.send_velocity_alt(u[0], u[1], -g('descent.hover_alt'), yaw_cmd)
+                t_phase = time.time(); check_buf = []
+            else:
+                closed_in = True                   # the square itself may exceed 0.5 m; do not reset
+                # square of +-0.3 m around the (moving) aim point, 2 s a corner, so both axes
+                # sweep. Ground truth here is a DIAGNOSTIC of the camera frame, not guidance.
+                c_, s_ = math.cos(gc[1]), math.sin(gc[1])
+                tgt = gc[0] + np.array([aim[0]*c_ - aim[1]*s_, aim[0]*s_ + aim[1]*c_, 0.0])
+                corner = [(0.3, 0), (0, 0.3), (-0.3, 0), (0, -0.3)][int((time.time() - t_phase) / 2.0) % 4]
+                px4.send_position(tgt[0] + corner[0], tgt[1] + corner[1], -g('descent.hover_alt'), yaw_cmd)
+                if e is not None and det_t != getattr(main, '_last_ck', None):
+                    main._last_ck = det_t
+                    gd_at, gc_at = truth(drone_name, det_t), truth(carrier_name, det_t)
+                    if gd_at and gc_at:
+                        ca, sa = math.cos(gc_at[1]), math.sin(gc_at[1])
+                        aim_w = gc_at[0] + np.array([aim[0]*ca - aim[1]*sa, aim[0]*sa + aim[1]*ca, 0.0])
+                        check_buf.append((e[:2], (aim_w - gd_at[0])[:2]))
+                if time.time() - t_phase > 8.0:
+                    V = np.array([a for a, _ in check_buf]); T = np.array([b for _, b in check_buf])
+                    ok = len(V) > 20
+                    report = []
+                    for ax, name in ((0, 'north'), (1, 'east')):
+                        sl = float(np.polyfit(T[:, ax], V[:, ax], 1)[0]) if ok and np.ptp(T[:, ax]) > 0.1 else float('nan')
+                        report.append(f'{name}: vision/truth slope {sl:+.2f} over {np.ptp(T[:, ax]) if ok else 0:.2f} m')
+                        if not (ok and np.isfinite(sl) and 0.5 < sl < 1.5):
+                            ok = False
+                    print('[run] FRAME CHECK ' + ('OK   ' if ok else 'FAIL ') + '; '.join(report))
+                    if not ok:
+                        print('[run] ABORT: a vision axis disagrees in sign with ground truth. '
+                              'See geometry.py - the camera frame derivation is wrong for this mount.')
+                        px4.land(); fh.close(); sys.exit(3)
+                    phase, t_phase = 'track', time.time()
+                    print(f'[run] tracking; carrier {v_fwd} m/s, yaw rate {w} rad/s')
 
         elif phase in ('track', 'descend'):
             gz.drive(v_fwd, w)
@@ -165,7 +196,7 @@ def main(out, yaw_rate=None):
             if gd is not None and gc is not None:
                 clear = (-gd[0][2] - skid_drop) - (-gc[0][2] + deck_top)
                 if clear <= 0.005 and contact is None:
-                    contact = _contact(t, gd, gc, q, C)
+                    contact = _contact(t, gd, gc, q, C); contact['acquired'] = acquired
                     # v1 panel: 1.090 x 0.670 centred 0.230 m forward; 5 cm of skid may overhang
                     contact['miss'] = any(abs(x - 0.230) > 0.545 + 0.05 or abs(y) > 0.335 + 0.05
                                           for side in contact['skids'].values() for x, y in side)
@@ -227,5 +258,6 @@ def _rpy(q):
 if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else 'results/run.csv'
     yr = float(sys.argv[2]) if len(sys.argv) > 2 else None
-    rc = main(out, yr)
+    se = [float(v) for v in sys.argv[3].split(',')] if len(sys.argv) > 3 else None   # "north,east" metres
+    rc = main(out, yr, se)
     sys.stdout.flush(); os._exit(rc or 0)

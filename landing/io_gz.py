@@ -118,7 +118,8 @@ class Gz:
         +3.7 deg in 8 s at 0.15 rad/s, measured by tools/carrier_check.py."""
         ts = m.header.stamp.sec + m.header.stamp.nsec * 1e-9
         with self.lock:
-            self.od = (ts, m.twist.linear.x, m.twist.angular.z, _yaw(m.pose.orientation))
+            self.od = (ts, m.twist.linear.x, m.twist.angular.z, _yaw(m.pose.orientation),
+                       m.pose.position.x, m.pose.position.y)
 
     def odom_ned(self):
         """Carrier velocity (north, east) and heading, NED, from its own odometry."""
@@ -128,6 +129,17 @@ class Gz:
             return None
         yaw_ned = math.pi / 2 - o[3]
         return (o[1] * math.cos(yaw_ned), o[1] * math.sin(yaw_ned), yaw_ned)
+
+    def carrier_reported_ned(self, start_enu, start_error_ned=(0.0, 0.0)):
+        """Where the carrier SAYS it is: known start fix + odometry, NED. The odom
+        frame is the rover's spawn frame, which is world ENU translated to the start
+        pose, so world ENU = start + odom. Drifts with wheel slip; no ground truth."""
+        with self.lock:
+            o = self.od
+        if o is None:
+            return None
+        e, n = start_enu[0] + o[4], start_enu[1] + o[5]
+        return (n + start_error_ned[0], e + start_error_ned[1])
 
     def drive(self, v_forward, yaw_rate):
         t = Twist()

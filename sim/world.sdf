@@ -50,13 +50,15 @@
       </link>
     </model>
 
-    <!-- The drone is spawned by PX4 at the origin. The carrier starts 1.5 m east
-         of it so the marker is already inside the camera's 100 deg field at hover,
-         and it does not move until run.py commands it. No teleport step. -->
+    <!-- The drone is spawned by PX4 at the origin. The carrier starts 10 m away,
+         well outside the camera's +-3 m footprint at hover, and is already moving
+         when the approach begins: finding it is part of the problem. Its start pose
+         must match config carrier.start_enu - that is the "known start fix" the
+         reported position is built on. -->
     <include>
       <uri>model://carrier</uri>
       <name>carrier</name>
-      <pose>0 -1.5 0.05 0 0 0</pose>
+      <pose>10 -1.5 0.05 0 0 0</pose>
     </include>
   </world>
 </sdf>

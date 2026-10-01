@@ -11,6 +11,13 @@ control:
   max_v: 2.0            # CHOSEN    horizontal command clamp, m/s
   vision_max_age: 0.5   # CHOSEN    a detection older than this is not a measurement, s
 
+cooperative:            # what the carrier REPORTS; nothing else about it reaches the vehicle
+  # Position = known start fix + its own odometry, which drifts with wheel slip.
+  # start_error_ned adds a fixed error to the start fix to emulate a GNSS-class
+  # uncertainty; [0, 0] is odometry alone. Acquisition is measured either way.
+  start_error_ned: [0.0, 0.0]   # CHOSEN  metres (north, east)
+  acquire_timeout_s: 60.0       # CHOSEN  no marker seen by then -> recorded as a miss
+
 descent:
   hover_alt: 2.5        # CHOSEN    m; the 150 mm marker is 32 px here, floor is ~18
   track_s: 15.0         # CHOSEN    settle at hover before descending, s
@@ -18,6 +25,7 @@ descent:
   cutoff_alt: 0.45      # MEASURED  lowest altitude the marker still decodes; below it the loop is open
 
 carrier:                # stock r1_rover diff-drive: cmd on /r1/cmd_vel, odometry on /r1/odom
+  start_enu: [10.0, -1.5]   # MEASURED  must equal the carrier pose in sim/world.sdf
   speed: 0.75           # CHOSEN    m/s body-forward
   yaw_rate: 0.0         # CHOSEN    rad/s; 0.15 for the turning case
 
@@ -29,15 +37,20 @@ camera:                 # MEASURED  from the live camera_info of mono_cam, 1280x
   height: 960
 
 markers:                # DICT_4X4_50; positions in the ROVER frame (x forward, y left), metres
-  - {id: 7, size: 0.150, x: 0.250, y: 0.000, aim: true}   # terminal, AT the aim point (v1 principle)
-  - {id: 3, size: 0.300, x: 0.570, y: -0.085}             # acquisition; 300 mm so its sheet clears the aim marker's
+  - {id: 7, size: 0.050, x: 0.250, y: 0.000, aim: true}   # terminal, AT the aim point; 50 mm so it fits among the bars (v1's size)
+  - {id: 5, size: 0.150, x: 0.400, y: 0.230}              # bridge, where v1 had tag 11: decodes 4.5 m down to ~0.4 m
+  - {id: 3, size: 0.300, x: 0.570, y: -0.085}             # acquisition; 300 mm so its sheet clears the others
 aim: {x: 0.250, y: 0.000}   # v1: 0.25 m forward of the rover origin
 
 vehicle:                # MEASURED  x500_mono_cam_down and x500_base model.sdf
-  # Camera position in the body frame, FRD metres (x forward, y right, z DOWN), from
-  # the top plate's centre. The stock model has it 0.10 m ABOVE the body; the lab
-  # vehicle carries it on the lower plate, between the skids and to one side.
-  # UNMEASURED PLACEHOLDER - replace with the three measured numbers.
+  # Camera position relative to base_link (PX4's body origin), FRD metres: x forward,
+  # y right, z DOWN. The lab vehicle carries it on the Pi plate under the body,
+  # between the skids and to one side. UNMEASURED PLACEHOLDER - replace with the
+  # three measured numbers.
+  # Trap, measured 2026-10-01: the x500 model's ORIGIN is at ground level, 0.24 m
+  # below base_link, so a pose written model-relative lands 0.24 m lower than
+  # intended. PX4's stock "0 0 .10" camera is therefore 14 cm UNDER the body plate,
+  # not 10 cm above it. gen_vehicle.py poses the camera relative_to base_link.
   cam_xyz: [0.000, 0.050, 0.080]
   skid_len: 0.250       #   base_link_collision_3/4, along body x
   skid_sep: 0.264       #   centre to centre

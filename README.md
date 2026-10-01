@@ -86,6 +86,19 @@ the two stock models before every flight and `run.sh` points PX4 at it with
 `PX4_GZ_MODELS`; the PX4 tree is untouched. The three numbers are a placeholder: measure
 them on the vehicle and the geometry's lever arm follows.
 
+| s05 | 14 mm | **acquisition**: carrier starts 10 m away and already moving; the approach uses only its reported position (odometry from a known start fix). Acquired at 2.4 m after 4.2 s |
+| e25 / e35 | 2.5 m start-fix error: acquired at 3.5 m. 3.5 m error: **recorded miss**, never seen in 60 s - the 100° camera's footprint at 2.5 m is ±3 m |
+| s06 | 39 mm | **three markers** on v1's structure: 50 mm at the aim (fits among the bars), 150 mm bridge where v1 had tag 11, 300 mm for acquisition. Handover measured: the 50 mm takes over at ~2.0 m. Camera as an explicit link on the lower plate, verified in a zero-gravity test from its own frame |
+
+**Camera position trap.** The x500 model's origin is at ground level, 0.24 m below
+`base_link`. An include pose is model-relative, so a camera written as "8 cm below
+the body" landed 32 cm below it - under the skids - and PX4's stock `0 0 .10`
+camera is in fact 14 cm *under* the plate. `tools/gen_vehicle.py` now defines the
+camera as an explicit link posed `relative_to="base_link"`; `tools/` has no checker
+for this, the test is `gz model -l camera_link -p` (model-relative, so expect
+`config z + 0.24`) or the marker's apparent size from a vehicle floated at a known
+height in a zero-gravity copy of the world.
+
 **Presentation clip**: `REC_DIR=<dir> REC_FPS=10 ./run.sh <out.csv>` records the drone
 camera (with the detector's verdicts drawn) and the carrier-mounted broadcast camera at
 10 frames per simulated second; `tools/trajectory_panel.py` renders the trajectory view

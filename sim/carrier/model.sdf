@@ -29,11 +29,18 @@
            rendered the white quiet zone grey and the detector read the sheet edge.
            Poses are relative to the DECK link, whose origin is 0.230 m forward of the
            rover origin, so the aim marker at rover (0.250, 0) is deck (0.020, 0). -->
-      <visual name="marker_aim">            <!-- id 7, 0.150 m, at the aim point -->
+      <visual name="marker_aim">            <!-- id 7, 0.050 m at the aim point: v1's size, so it fits among the bars -->
         <pose>0.020 0 0.0055 0 0 0</pose>
-        <geometry><box><size>0.200 0.200 0.001</size></box></geometry>
+        <geometry><box><size>0.0667 0.0667 0.001</size></box></geometry>
         <material><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular>
           <pbr><metal><albedo_map>model://carrier/marker.png</albedo_map>
+            <metalness>0.0</metalness><roughness>0.9</roughness></metal></pbr></material>
+      </visual>
+      <visual name="marker_mid">            <!-- id 5, 0.150 m, v1's tag-11 position -->
+        <pose>0.170 0.230 0.0055 0 0 0</pose>
+        <geometry><box><size>0.200 0.200 0.001</size></box></geometry>
+        <material><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular>
+          <pbr><metal><albedo_map>model://carrier/marker_mid.png</albedo_map>
             <metalness>0.0</metalness><roughness>0.9</roughness></metal></pbr></material>
       </visual>
       <!-- id 3, 0.300 m acquisition marker. v1 carried a 400 mm tag here, but a 400 mm
