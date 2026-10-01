@@ -109,5 +109,6 @@ Still open: plant re-identification on the MAVLink command path (one velocity st
 and the ~4° EKF heading bias, which belongs to the simulated EKF with magnetometer
 checks disabled, not to this code.
 
-`GRAB_DIR=<dir> ./run.sh ...` saves every 45th camera frame with the detector's verdict
-drawn on - the diagnostic that found the material fault. Off by default.
+`REC_DIR=<dir> ./run.sh ...` records every camera frame (the drone's with the detector's
+verdicts drawn on) at `REC_FPS` per simulated second - the diagnostic that found the
+material fault, and the input to the presentation clip. Off by default.

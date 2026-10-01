@@ -40,7 +40,7 @@ for px in (30, 18):
     s = cv2.resize(sheet, (int(px * 8 / 6),) * 2, interpolation=cv2.INTER_AREA)
     s = cv2.GaussianBlur(s, (0, 0), 0.8)
     h, w = s.shape; canvas[480-h//2:480-h//2+h, 640-w//2:640-w//2+w] = s
-    det = vision.detect(canvas, 7, cx, cy)
+    det = vision.detect_all(canvas, cx, cy).get(7)
     check(f'marker decodes at {px} px', det is not None and abs(det[2] - px) < 3,
           f'size={det[2]:.1f}' if det else 'none')
 

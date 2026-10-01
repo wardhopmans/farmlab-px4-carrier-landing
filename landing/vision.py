@@ -26,10 +26,6 @@ def detect_all(gray, cx, cy):
     return out
 
 
-def detect(gray, marker_id, cx, cy):
-    return detect_all(gray, cx, cy).get(marker_id)
-
-
 def make_marker(path, marker_id, cells_px=48):
     """8x8-cell sheet: 4x4 code + 1-cell black border + 1-cell white quiet zone."""
     m = cv2.aruco.drawMarker(_DICT, marker_id, 6 * cells_px)
