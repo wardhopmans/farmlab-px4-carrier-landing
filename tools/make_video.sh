@@ -10,7 +10,7 @@
 set -eu
 REC=${1:?recdir}; OUT=${2:?out.mp4}; FPS=${3:-10}
 TMP=$(mktemp -d)
-for s in chase traj cam; do
+for s in chase traj cam banner; do
   n=$(ls "$REC/$s"/*.png 2>/dev/null | wc -l); [ "$n" -gt 5 ] || { echo "missing stream $s"; exit 1; }
   # concat demuxer with per-frame durations from the simulation stamps
   python3 - "$REC/$s" "$TMP/$s.txt" <<'PY'
@@ -27,10 +27,16 @@ PY
 done
 # layout: left column of two 480x356 panels with a 4 px black rule between them and a
 # 4 px black rule before the 1280x720 simulation view -> 1764x720
-ffmpeg -y -loglevel error -i "$TMP/chase.mp4" -i "$TMP/traj.mp4" -i "$TMP/cam.mp4" -filter_complex "
+ffmpeg -y -loglevel error -i "$TMP/chase.mp4" -i "$TMP/traj.mp4" -i "$TMP/cam.mp4" -i "$TMP/banner.mp4" -filter_complex "
   [0:v]scale=1280:720,pad=1284:720:4:0:black[r];
   [1:v]scale=480:356,pad=480:360:0:0:black[tl];
   [2:v]scale=480:356,pad=480:360:0:4:black[bl];
   [tl][bl]vstack=inputs=2[l];
-  [l][r]hstack=inputs=2[v]" -map "[v]" -r $FPS -c:v libx264 -crf 20 -pix_fmt yuv420p "$OUT"
+  [l][r]hstack=inputs=2[body];
+  [3:v]scale=1764:56[bn];
+  [body][bn]vstack=inputs=2[v]" -map "[v]" -r $FPS -c:v libx264 -crf 20 -pix_fmt yuv420p "$TMP/body.mp4"
+# title card 2.5 s, clip, end card 3 s
+for c in title end; do ffmpeg -y -loglevel error -loop 1 -t $([ $c = title ] && echo 2.5 || echo 3) -i "$REC/$c.png" -r $FPS -pix_fmt yuv420p "$TMP/$c.mp4"; done
+printf "file '%s'\nfile '%s'\nfile '%s'\n" "$TMP/title.mp4" "$TMP/body.mp4" "$TMP/end.mp4" > "$TMP/all.txt"
+ffmpeg -y -loglevel error -f concat -safe 0 -i "$TMP/all.txt" -c copy "$OUT"
 echo "[video] wrote $OUT ($(du -h "$OUT" | cut -f1))"
