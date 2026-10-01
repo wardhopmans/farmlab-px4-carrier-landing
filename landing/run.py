@@ -23,7 +23,12 @@ from .io_px4 import Px4
 def main(out, yaw_rate=None):
     C = config.load(); g = lambda d: config.get(C, d)
     fx, cx, cy = g('camera.fx'), g('camera.cx'), g('camera.cy')
-    mid, msize = g('marker.id'), g('marker.size')
+    # markers on v1's principle: the one AT the aim point is terminal and preferred;
+    # any other carries a lever arm to the aim point, rotated by the carrier's heading
+    markers = {int(m['id']): m for m in g('markers')}
+    aim_id = next(i for i, m in markers.items() if m.get('aim'))
+    aim = (g('aim.x'), g('aim.y'))
+    order = [aim_id] + [i for i in markers if i != aim_id]
     cam_z, skid_drop, deck_top = g('vehicle.cam_z'), g('vehicle.skid_drop'), g('vehicle.deck_top')
     k, max_v, max_age = g('control.k'), g('control.max_v'), g('control.vision_max_age')
     v_fwd = g('carrier.speed'); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
@@ -31,14 +36,14 @@ def main(out, yaw_rate=None):
     drone_name, carrier_name = g('sim.drone_model'), g('sim.carrier_model')
 
     gz = Gz(g('sim.world'), drone_name, carrier_name,
-            on_frame=lambda gray, _t: vision.detect(gray, mid, cx, cy))
+            on_frame=lambda gray, _t: vision.detect_all(gray, cx, cy) or None)
     px4 = Px4()
     desc = control.Descent(g('descent.hover_alt'), g('descent.track_s'),
                            g('descent.rate'), g('descent.cutoff_alt'))
 
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     fh = open(out, 'w', newline=''); wr = csv.writer(fh)
-    wr.writerow(['t', 't_sim', 'n_frames', 'phase', 'u_px', 'v_px', 'size_px', 'vis_age', 'det_t',
+    wr.writerow(['t', 't_sim', 'n_frames', 'phase', 'marker', 'u_px', 'v_px', 'size_px', 'vis_age', 'det_t',
                  'e_n', 'e_e', 'e_d', 'vc_n', 'vc_e', 'u_n', 'u_e', 'u_d',
                  'alt', 'yaw', 'gt_dn', 'gt_de', 'gt_dd', 'gt_dyaw',
                  'gt_cn', 'gt_ce', 'gt_cd', 'gt_cyaw', 'loop_closed'])
@@ -50,7 +55,7 @@ def main(out, yaw_rate=None):
     # tried first and ran 25 % fast: it integrated per wall-clock tick against a
     # simulation at RTF 0.73.
     phase, t0, t_phase = 'connect', time.time(), time.time()
-    last_vis, last_vis_t = None, -1.0
+    last_vis, last_vis_t, used = None, -1.0, -1
     contact = None; last_frame_t = -1.0
     check_buf = []
 
@@ -77,11 +82,22 @@ def main(out, yaw_rate=None):
         t_sim = gz.sim_time()
         vis_age = (t_sim - last_vis_t) if last_vis is not None else 99.0
         fresh = last_vis is not None and vis_age <= max_age
-        e = geometry.marker_offset_ned(*last_vis, q, fx, msize, cam_z) if fresh else None
-
         gd = truth(drone_name); gc = truth(carrier_name)
-        vc = np.array([v_fwd * math.cos(gc[1]), v_fwd * math.sin(gc[1])]) \
-            if (gc is not None and phase in ('track', 'descend', 'done')) else np.zeros(2)
+        od = gz.odom_ned()                              # the cooperative channel
+        e, used = None, -1
+        if fresh and od is not None:
+            used = next((i for i in order if i in last_vis), -1)
+            if used >= 0:
+                mk = markers[used]
+                e = geometry.marker_offset_ned(*last_vis[used], q, fx, mk['size'], cam_z)
+                # lever arm from this marker to the aim point, carrier frame -> NED
+                along, left = mk['x'] - aim[0], mk['y'] - aim[1]
+                c_, s_ = math.cos(od[2]), math.sin(od[2])
+                e = e - np.array([along*c_ - left*s_, along*s_ + left*c_, 0.0])
+            else:
+                e = None
+        vc = np.array([od[0], od[1]]) if (od is not None and phase in ('track', 'descend', 'done')) \
+            else np.zeros(2)
 
         u = np.zeros(2); u_d = 0.0; closed = False
 
@@ -96,21 +112,25 @@ def main(out, yaw_rate=None):
                 print(f'[run] airborne at {alt:.2f} m, offboard engaged')
 
         elif phase == 'transit':
-            tgt = gc[0]; d = -g('descent.hover_alt')
+            c_, s_ = math.cos(gc[1]), math.sin(gc[1])
+            tgt = gc[0] + np.array([aim[0]*c_ - aim[1]*s_, aim[0]*s_ + aim[1]*c_, 0.0])
+            d = -g('descent.hover_alt')
             px4.send_position(tgt[0], tgt[1], d, 0.0)
-            if fresh and np.linalg.norm(pos[:2] - tgt[:2]) < 0.4 and abs(-pos[2] - g('descent.hover_alt')) < 0.3:
+            if e is not None and np.linalg.norm(pos[:2] - tgt[:2]) < 0.4 and abs(-pos[2] - g('descent.hover_alt')) < 0.3:
                 phase, t_phase = 'check', time.time(); check_buf = []
                 print('[run] above the marker with vision, running the frame check')
 
         elif phase == 'check':
             # square of +-0.3 m around the marker, 2 s a corner, so both axes sweep
             corner = [(0.3, 0), (0, 0.3), (-0.3, 0), (0, -0.3)][int((time.time() - t_phase) / 2.0) % 4]
-            px4.send_position(gc[0][0] + corner[0], gc[0][1] + corner[1], -g('descent.hover_alt'), 0.0)
-            if fresh and det_t != getattr(main, '_last_ck', None):
+            px4.send_position(tgt[0] + corner[0], tgt[1] + corner[1], -g('descent.hover_alt'), 0.0)
+            if e is not None and det_t != getattr(main, '_last_ck', None):
                 main._last_ck = det_t
                 gd_at, gc_at = truth(drone_name, det_t), truth(carrier_name, det_t)
                 if gd_at and gc_at:
-                    check_buf.append((e[:2], (gc_at[0] - gd_at[0])[:2]))
+                    ca, sa = math.cos(gc_at[1]), math.sin(gc_at[1])
+                    aim_w = gc_at[0] + np.array([aim[0]*ca - aim[1]*sa, aim[0]*sa + aim[1]*ca, 0.0])
+                    check_buf.append((e[:2], (aim_w - gd_at[0])[:2]))
             if time.time() - t_phase > 8.0:
                 V = np.array([a for a, _ in check_buf]); T = np.array([b for _, b in check_buf])
                 ok = len(V) > 20
@@ -131,7 +151,7 @@ def main(out, yaw_rate=None):
         elif phase in ('track', 'descend'):
             gz.drive(v_fwd, w)
             alt_cmd, want_closed = desc.step(t, alt)
-            closed = want_closed and fresh
+            closed = want_closed and e is not None
             u = control.law(e[:2], vc, k, max_v=max_v) if closed else vc.copy()
             if alt_cmd is not None:                   # hold altitude (track, or vision lost above cutoff)
                 px4.send_velocity_alt(u[0], u[1], -alt_cmd, 0.0); u_d = 0.0
@@ -144,8 +164,8 @@ def main(out, yaw_rate=None):
                 clear = (-gd[0][2] - skid_drop) - (-gc[0][2] + deck_top)
                 if clear <= 0.005 and contact is None:
                     contact = _contact(t, gd, gc, q, C)
-                    half = 0.30 + 0.05                # deck is 0.60 m square; 5 cm of skid may overhang
-                    contact['miss'] = any(abs(x) > half or abs(y) > half
+                    # v1 panel: 1.090 x 0.670 centred 0.230 m forward; 5 cm of skid may overhang
+                    contact['miss'] = any(abs(x - 0.230) > 0.545 + 0.05 or abs(y) > 0.335 + 0.05
                                           for side in contact['skids'].values() for x, y in side)
                     with open(out[:-4] + '_contact.json', 'w') as cf:
                         json.dump(contact, cf, indent=1)
@@ -161,9 +181,9 @@ def main(out, yaw_rate=None):
                 print('[run] complete'); return 0
 
         # ---------------- log
-        lv = last_vis if last_vis else (float('nan'),) * 3
+        lv = last_vis[used] if (last_vis and used in last_vis) else (float('nan'),) * 3
         en = e if e is not None else (float('nan'),) * 3
-        row = [f'{t:.3f}', f'{t_sim:.3f}', gz.n_frames, phase, f'{lv[0]:.1f}', f'{lv[1]:.1f}',
+        row = [f'{t:.3f}', f'{t_sim:.3f}', gz.n_frames, phase, used, f'{lv[0]:.1f}', f'{lv[1]:.1f}',
                f'{lv[2]:.1f}', f'{vis_age:.3f}', f'{last_vis_t:.3f}',
                *(f'{x:.4f}' for x in en), *(f'{x:.4f}' for x in vc), f'{u[0]:.4f}', f'{u[1]:.4f}',
                f'{u_d:.3f}', f'{alt:.3f}', f'{geometry.yaw_of(q):.4f}']
@@ -188,8 +208,9 @@ def _contact(t, gd, gc, q, C):
             ends.append(geometry.to_carrier_frame(dpos + off, cpos, cyaw))
         skids[side] = ends
     centre = geometry.to_carrier_frame(dpos, cpos, cyaw)
-    return {'t': t, 'centre_xy': centre, 'skids': skids,
-            'centre_to_marker_mm': math.hypot(*centre) * 1000,
+    aim = (g('aim.x'), g('aim.y'))
+    return {'t': t, 'centre_xy': centre, 'aim_xy': list(aim), 'skids': skids,
+            'centre_to_marker_mm': math.hypot(centre[0] - aim[0], centre[1] - aim[1]) * 1000,
             'heading_rel_carrier_deg': math.degrees(geometry.yaw_of(q) - cyaw),
             'drone_rpy_deg': [math.degrees(v) for v in _rpy(q)]}
 

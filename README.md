@@ -65,11 +65,23 @@ Flown. Eight flights on 2026-10-01; the first seven found harness faults, none i
 | turn 1 | miss, 7.5 m | feedforward heading dead-reckoned per wall-clock tick ran 25 % fast against a sim at RTF 0.73; the vertical-only touchdown test fired in mid-air |
 | **turn 2** | **73 mm** | carrier reports its heading; touchdown must be over the deck. Detection 84 %, loop closed 197/197, feedforward heading error 0.00°. The 73 mm is **outside** the turn, 4 mm along-track - the velocity-lag effect a feedforward without the centripetal term predicts (~60 mm), not the inside bias the previous stack measured |
 
-**The marker layout is not v1's.** One 150 mm marker at the aim point is a different
-deck from the three-tag v1 layout the D9 comparison was run on, so these numbers are a
-new baseline and do not reproduce the old 14 mm; what carries over is the plant, the
-gain, the carrier motion, the descent law and the scoring definitions. Reproducing v1's
-layout here is ~25 lines of SDF and ~50 of node (handover order and lever arm back).
+| s01 | 85 mm | **carrier v2**: stock `r1_rover` driving itself on `/r1/cmd_vel`, odometry on `/r1/odom` as the cooperative channel, the twizy_rear_v1 panel, two markers. The 400 mm acquisition sheet overlapped the aim marker's quiet zone: aim marker usable on half the frames |
+| **s02** | **13 mm** | acquisition marker 300 mm with 7 cm clearance: aim marker used 100 % of ticks in every phase, detection 90 %, loop closed 272/272. Both cameras recorded; `results/video/s02.mp4` is the first presentation clip |
+
+**The deck follows v1's principle, not its exact layout.** The terminal marker sits AT the
+aim point (150 mm, decodes from 4.5 m to contact, so there is no mid-descent handover);
+a 300 mm marker where v1 had its 400 mm tag gives acquisition margin and is a fallback
+the loop did not need in s02. The sizes are set by ArUco's ~18 px floor and the panel's
+clearance, not copied from v1, so these numbers are a new baseline rather than a
+reproduction of the old D9 set. Carrier acceptance (`tools/carrier_check.py`): 0.736 m/s
+for 0.75 commanded, 0.144 rad/s for 0.15, odometry heading drifting +3.7 deg in 8 s of
+turning - the cooperative channel's known cost.
+
+**Presentation clip**: `REC_DIR=<dir> REC_FPS=10 ./run.sh <out.csv>` records the drone
+camera (with the detector's verdicts drawn) and the carrier-mounted broadcast camera at
+10 frames per simulated second; `tools/trajectory_panel.py` renders the trajectory view
+from the log afterwards; `tools/make_video.sh` assembles the three on one simulation
+clock - carrier view right, trajectory top-left, drone camera bottom-left.
 
 Still open: plant re-identification on the MAVLink command path (one velocity step),
 and the ~4° EKF heading bias, which belongs to the simulated EKF with magnetometer

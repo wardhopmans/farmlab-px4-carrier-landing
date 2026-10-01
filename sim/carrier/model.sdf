@@ -1,56 +1,68 @@
 <?xml version="1.0"?>
 <sdf version="1.9">
-  <!-- A kinematic carrier: one link, driven by a commanded body twist, honoured
-       exactly. The stock r1_rover was tried first and its wheel physics fought the
-       kinematic drive - 0.526 m/s achieved against 0.75 commanded - which is also
-       why the previous stack carried a modified "_dd" rover. For a control study
-       the carrier's motion must BE the command, so there is no wheel physics here.
-       One link also means the model origin is unambiguous: it is this link's
-       origin, at ground level, and the deck top is 0.302 above it. -->
-  <model name="carrier">
-    <plugin filename="gz-sim-velocity-control-system"
-            name="gz::sim::systems::VelocityControl">
-      <topic>/carrier/cmd_vel</topic>
-    </plugin>
-    <link name="body">
-      <kinematic>true</kinematic>
-      <gravity>false</gravity>
+  <!-- Stock r1_rover driving itself through its own diff-drive plugin (/r1/cmd_vel in,
+       /r1/odom out - the topics the stock model already declares), with a deck at the
+       twizy_rear_v1 geometry and two ArUco markers on v1's principle: the terminal
+       marker AT the aim point, a large one nearby for acquisition.
+       The model's pose is pinned to the rover's base_link so ground truth is never
+       reported at the deck link by accident (that cost one flight). -->
+  <model name="carrier" canonical_link="rover::base_link">
+    <include>
+      <uri>model://r1_rover</uri>
+      <name>rover</name>
+    </include>
+
+    <!-- v1 panel: 1.090 x 0.670 m, centred 0.230 m forward of the rover origin, top
+         surface 0.357 m above it (config vehicle.deck_top). -->
+    <link name="deck">
+      <pose relative_to="rover::base_link">0.230 0 0.352 0 0 0</pose>
       <inertial>
-        <mass>20</mass>
-        <inertia><ixx>1</ixx><iyy>1</iyy><izz>1</izz></inertia>
+        <mass>0.5</mass>
+        <inertia><ixx>0.02</ixx><iyy>0.05</iyy><izz>0.07</izz></inertia>
       </inertial>
-      <collision name="chassis">
-        <pose>0 0 0.151 0 0 0</pose>
-        <geometry><box><size>0.60 0.60 0.300</size></box></geometry>
-      </collision>
-      <visual name="chassis">
-        <pose>0 0 0.151 0 0 0</pose>
-        <geometry><box><size>0.60 0.60 0.300</size></box></geometry>
-        <material><ambient>0.80 0.80 0.80 1</ambient><diffuse>0.80 0.80 0.80 1</diffuse></material>
+      <collision name="deck"><geometry><box><size>1.090 0.670 0.010</size></box></geometry></collision>
+      <visual name="deck">
+        <geometry><box><size>1.090 0.670 0.010</size></box></geometry>
+        <material><ambient>0.85 0.85 0.85 1</ambient><diffuse>0.85 0.85 0.85 1</diffuse></material>
       </visual>
-      <!-- 0.200 m sheet; the black square is 6/8 of it = 0.150 m (config marker.size).
-           A thin BOX, not a <plane>: rendered as a plane the texture's 1-cell black
-           border was filtered into the quiet zone and the detector found a candidate
-           on ~10 % of frames. The previous stack's tags were thin boxes with ~47 px
-           per cell and decoded reliably; same recipe here, 48 px per cell. -->
-      <visual name="marker">
-        <pose>0 0 0.3015 0 0 0</pose>
+      <!-- Markers: thin boxes, rough dielectric (metalness 0) - the <metal> default
+           rendered the white quiet zone grey and the detector read the sheet edge.
+           Poses are relative to the DECK link, whose origin is 0.230 m forward of the
+           rover origin, so the aim marker at rover (0.250, 0) is deck (0.020, 0). -->
+      <visual name="marker_aim">            <!-- id 7, 0.150 m, at the aim point -->
+        <pose>0.020 0 0.0055 0 0 0</pose>
         <geometry><box><size>0.200 0.200 0.001</size></box></geometry>
-        <material>
-          <diffuse>1 1 1 1</diffuse>
-          <specular>0.1 0.1 0.1 1</specular>
-          <!-- Paper is a rough dielectric. Left at the <metal> workflow defaults the
-               white quiet zone rendered mid-grey - darker than the chassis - and the
-               detector's candidate became the whole 0.2 m sheet instead of the
-               0.15 m black square. Explicit, so the render does not depend on a
-               default that is not the material's. -->
-          <pbr><metal>
-            <albedo_map>model://carrier/marker.png</albedo_map>
-            <metalness>0.0</metalness>
-            <roughness>0.9</roughness>
-          </metal></pbr>
-        </material>
+        <material><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular>
+          <pbr><metal><albedo_map>model://carrier/marker.png</albedo_map>
+            <metalness>0.0</metalness><roughness>0.9</roughness></metal></pbr></material>
       </visual>
+      <!-- id 3, 0.300 m acquisition marker. v1 carried a 400 mm tag here, but a 400 mm
+           sheet overlaps the aim marker's sheet by 9 cm on this panel and broke its quiet
+           zone - the aim marker then decoded on only half the frames. 300 mm leaves 7 cm
+           between the two black borders, more than one cell of the larger marker, which
+           is the clearance rule the previous deck generator enforced. 70 px at 2.5 m. -->
+      <visual name="marker_large">
+        <pose>0.340 -0.085 0.0055 0 0 0</pose>
+        <geometry><box><size>0.400 0.400 0.001</size></box></geometry>
+        <material><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular>
+          <pbr><metal><albedo_map>model://carrier/marker_large.png</albedo_map>
+            <metalness>0.0</metalness><roughness>0.9</roughness></metal></pbr></material>
+      </visual>
+      <!-- Broadcast camera for the presentation view: rides on the carrier, behind
+           and to the left, looking at the deck and the approach. Rendered by the sim's
+           own sensor system, so no GUI and no second process. -->
+      <sensor name="chase" type="camera">
+        <pose>-2.6 -1.9 1.9 0 0.23 0.63</pose>
+        <always_on>1</always_on><update_rate>15</update_rate>
+        <topic>/chase/image</topic>
+        <camera><horizontal_fov>1.3</horizontal_fov>
+          <image><width>1280</width><height>720</height></image>
+          <clip><near>0.05</near><far>100</far></clip></camera>
+      </sensor>
     </link>
+    <joint name="deck_joint" type="fixed">
+      <parent>rover::base_link</parent>
+      <child>deck</child>
+    </joint>
   </model>
 </sdf>

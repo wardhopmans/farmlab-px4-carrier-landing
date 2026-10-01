@@ -1,0 +1,35 @@
+#!/bin/bash
+# Assemble the presentation clip in the supervisor's layout:
+#   right, large: the simulation view from the carrier's broadcast camera
+#   left, top:    the trajectory panel      left, bottom: the drone camera
+#
+#   usage: make_video.sh <recdir> <out.mp4> [fps]
+#
+# Frames are named by simulation time, so the three streams are resampled onto one
+# clock here and the clip plays at real simulated speed whatever the RTF was.
+set -eu
+REC=${1:?recdir}; OUT=${2:?out.mp4}; FPS=${3:-10}
+TMP=$(mktemp -d)
+for s in chase traj cam; do
+  n=$(ls "$REC/$s"/*.png 2>/dev/null | wc -l); [ "$n" -gt 5 ] || { echo "missing stream $s"; exit 1; }
+  # concat demuxer with per-frame durations from the simulation stamps
+  python3 - "$REC/$s" "$TMP/$s.txt" <<'PY'
+import glob, os, sys
+fs = sorted(glob.glob(os.path.join(sys.argv[1], '*.png')))
+st = [float(os.path.basename(f)[:-4]) for f in fs]
+with open(sys.argv[2], 'w') as o:
+    for i, f in enumerate(fs):
+        d = (st[i+1] - st[i]) if i + 1 < len(fs) else 0.1
+        o.write(f"file '{os.path.abspath(f)}'\nduration {max(d, 0.01):.3f}\n")
+    o.write(f"file '{os.path.abspath(fs[-1])}'\n")
+PY
+  ffmpeg -y -loglevel error -f concat -safe 0 -i "$TMP/$s.txt" -r $FPS -pix_fmt yuv420p "$TMP/$s.mp4"
+done
+# layout: left column 480 px wide (two 480x360 panels), right 1280x720 chase -> 1760x720
+ffmpeg -y -loglevel error -i "$TMP/chase.mp4" -i "$TMP/traj.mp4" -i "$TMP/cam.mp4" -filter_complex "
+  [0:v]scale=1280:720[r];
+  [1:v]scale=480:360[tl];
+  [2:v]scale=480:360[bl];
+  [tl][bl]vstack=inputs=2[l];
+  [l][r]hstack=inputs=2[v]" -map "[v]" -r $FPS -c:v libx264 -crf 20 -pix_fmt yuv420p "$OUT"
+echo "[video] wrote $OUT ($(du -h "$OUT" | cut -f1))"

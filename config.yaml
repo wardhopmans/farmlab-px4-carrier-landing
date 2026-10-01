@@ -17,7 +17,7 @@ descent:
   rate: 0.25            # CHOSEN    m/s
   cutoff_alt: 0.45      # MEASURED  lowest altitude the marker still decodes; below it the loop is open
 
-carrier:
+carrier:                # stock r1_rover diff-drive: cmd on /r1/cmd_vel, odometry on /r1/odom
   speed: 0.75           # CHOSEN    m/s body-forward
   yaw_rate: 0.0         # CHOSEN    rad/s; 0.15 for the turning case
 
@@ -28,9 +28,10 @@ camera:                 # MEASURED  from the live camera_info of mono_cam, 1280x
   width: 1280
   height: 960
 
-marker:
-  id: 7                 # CHOSEN    DICT_4X4_50
-  size: 0.150           # MEASURED  black square, = 6/8 of the 0.200 m sheet in carrier/model.sdf
+markers:                # DICT_4X4_50; positions in the ROVER frame (x forward, y left), metres
+  - {id: 7, size: 0.150, x: 0.250, y: 0.000, aim: true}   # terminal, AT the aim point (v1 principle)
+  - {id: 3, size: 0.300, x: 0.570, y: -0.085}             # acquisition; 300 mm so its sheet clears the aim marker's
+aim: {x: 0.250, y: 0.000}   # v1: 0.25 m forward of the rover origin
 
 vehicle:                # MEASURED  x500_mono_cam_down and x500_base model.sdf
   cam_z: 0.100          #   camera above base_link, no horizontal lever arm

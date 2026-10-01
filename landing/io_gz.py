@@ -1,63 +1,89 @@
-"""Gazebo transport, directly: camera frames, ground truth, carrier command.
+"""Gazebo transport, directly: cameras, ground truth, the carrier's odometry and command.
 
-No ROS bridge. gz.transport13 is the same Python binding the old stack already used
-for ground truth; the camera image is on gz transport too, so the detector reads it
-from there. Ground truth is for SCORING and the pre-flight frame check only - it
-never enters the control law.
+No ROS bridge. Ground truth is for SCORING and the pre-flight frame check only; the
+law sees the camera and the carrier's odometry, nothing else.
+
+Recording (off by default): REC_DIR=<dir> saves every camera at REC_FPS frames per
+SIMULATION second, encoded on a worker thread behind a bounded queue, so a slow
+disk drops frames instead of stalling the detector.
 """
-import os, threading
+import math, os, queue, threading
 from collections import deque
 import numpy as np
 import cv2
 from gz.transport13 import Node
 from gz.msgs10.image_pb2 import Image
+from gz.msgs10.odometry_pb2 import Odometry
 from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.msgs10.twist_pb2 import Twist
 
+_REC = os.environ.get('REC_DIR')
+_REC_FPS = float(os.environ.get('REC_FPS', '10'))
 
-_GRAB = os.environ.get('GRAB_DIR')
-if _GRAB:
-    os.makedirs(_GRAB, exist_ok=True)
+
+def _yaw(q):
+    return math.atan2(2*(q.w*q.z + q.x*q.y), 1 - 2*(q.y*q.y + q.z*q.z))
 
 
 class Gz:
     def __init__(self, world, drone_model, carrier_model, on_frame=None):
         self.node = Node()
         self.lock = threading.Lock()
-        self.frame = None; self.frame_t = -1.0
-        self.on_frame = on_frame                        # called with (gray, stamp) per frame
-        self.det = None; self.det_t = -1.0; self.n_frames = 0
-        self.gt = {}                                    # name -> (x,y,z,qw,qx,qy,qz) ENU, latest
-        self.hist = {}                                  # name -> deque of (t_sim, pose) for truth_at
-        self.t_sim = 0.0
+        self.on_frame = on_frame                        # (gray, stamp) -> detections or None
+        self.det, self.det_t, self.n_frames = None, -1.0, 0
+        self.gt, self.hist, self.t_sim = {}, {}, 0.0    # ENU poses, with history for truth_at
+        self.od = None                                  # (t, v_fwd, w, yaw_enu) from /r1/odom
         self.drone, self.carrier = drone_model, carrier_model
-        cam = (f'/world/{world}/model/{drone_model}/link/camera_link/sensor/imager/image')
-        self.node.subscribe(Image, cam, self._on_image)
+        cams = {'cam': f'/world/{world}/model/{drone_model}/link/camera_link/sensor/imager/image',
+                'chase': '/chase/image'}
+        self.rec, self.rec_last = None, {}
+        if _REC:
+            for k in cams:
+                os.makedirs(os.path.join(_REC, k), exist_ok=True)
+            self.rec = queue.Queue(maxsize=48)
+            threading.Thread(target=self._encode, daemon=True).start()
+        self.node.subscribe(Image, cams['cam'], lambda m: self._on_image(m, 'cam', True))
+        self.node.subscribe(Image, cams['chase'], lambda m: self._on_image(m, 'chase', False))
         self.node.subscribe(Pose_V, f'/world/{world}/dynamic_pose/info', self._on_pose)
-        self.cmd = self.node.advertise('/carrier/cmd_vel', Twist)
+        self.node.subscribe(Odometry, '/r1/odom', self._on_odom)
+        self.cmd = self.node.advertise('/r1/cmd_vel', Twist)
 
-    def _on_image(self, m):
+    # ---------------------------------------------------------------- cameras
+    def _on_image(self, m, key, detect):
         a = np.frombuffer(m.data, np.uint8)
         try:
             rgb = a.reshape(m.height, m.width, 3)
         except ValueError:
             return
-        g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
         stamp = m.header.stamp.sec + m.header.stamp.nsec * 1e-9
-        det = self.on_frame(g, stamp) if self.on_frame else None
-        # Diagnostic, off by default: GRAB_DIR=<dir> saves every 45th frame with the
-        # detector's verdict, from THIS subscriber - the one that is known to receive.
-        if _GRAB and self.n_frames % 45 == 0:
-            img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)          # a copy: the buffer is read-only
-            cv2.putText(img, f"{stamp:.2f}s  {'OK %.0fpx' % det[2] if det else 'NONE'}",
-                        (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 2)
-            cv2.imwrite(os.path.join(_GRAB, f'f{self.n_frames:05d}.png'), img)
-        with self.lock:
-            self.frame, self.frame_t = g, stamp
-            self.n_frames += 1
-            if det is not None:
-                self.det, self.det_t = det, stamp
+        det = None
+        if detect:
+            det = self.on_frame(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), stamp) if self.on_frame else None
+            with self.lock:
+                self.n_frames += 1
+                if det:
+                    self.det, self.det_t = det, stamp
+        if self.rec is not None and stamp - self.rec_last.get(key, -1.0) >= 1.0 / _REC_FPS:
+            self.rec_last[key] = stamp
+            try:
+                self.rec.put_nowait((key, stamp, rgb.copy(), det))
+            except queue.Full:
+                pass
 
+    def _encode(self):
+        while True:
+            key, stamp, rgb, det = self.rec.get()
+            img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+            if key == 'cam' and det:
+                for i, (u, v, s) in det.items():
+                    cv2.circle(img, (int(640 + u), int(480 + v)), int(s / 2), (0, 0, 255), 2)
+            cv2.imwrite(os.path.join(_REC, key, f'{stamp:09.3f}.png'), img)
+
+    def latest_detection(self):
+        with self.lock:
+            return self.det, self.det_t
+
+    # ---------------------------------------------------------------- truth
     def _on_pose(self, m):
         ts = m.header.stamp.sec + m.header.stamp.nsec * 1e-9
         with self.lock:
@@ -69,32 +95,39 @@ class Gz:
                     self.gt[p.name] = pose
                     self.hist.setdefault(p.name, deque(maxlen=600)).append((ts, pose))
 
-    def latest_frame(self):
-        with self.lock:
-            return self.frame, self.frame_t
-
-    def latest_detection(self):
-        with self.lock:
-            return self.det, self.det_t
-
     def truth(self, name):
         with self.lock:
             return self.gt.get(name)
 
     def truth_at(self, name, t):
-        """Pose nearest to simulation time t. A detection is from a frame taken in
-        the past; comparing it against the CURRENT truth charges the vehicle's
-        motion since then to the detector. At 0.25 m/s a 0.4 s old frame is 0.1 m,
-        which is 40 % of the range near touchdown."""
+        """Pose nearest simulation time t: a detection is from a frame taken in the past,
+        and at 0.25 m/s a 0.4 s old frame is 40 % of the range near touchdown."""
         with self.lock:
             h = self.hist.get(name)
-            if not h:
-                return None
-            return min(h, key=lambda e: abs(e[0] - t))[1]
+            return min(h, key=lambda e: abs(e[0] - t))[1] if h else None
 
     def sim_time(self):
         with self.lock:
             return self.t_sim
+
+    # ---------------------------------------------------------------- carrier
+    def _on_odom(self, m):
+        """/r1/odom twist is in the rover's BODY frame (REP 105 child frame); yaw is in
+        the odom frame, which coincides with world ENU because the rover spawns at
+        yaw 0. The odometry integrates the commanded rate while the wheels slip:
+        +3.7 deg in 8 s at 0.15 rad/s, measured by tools/carrier_check.py."""
+        ts = m.header.stamp.sec + m.header.stamp.nsec * 1e-9
+        with self.lock:
+            self.od = (ts, m.twist.linear.x, m.twist.angular.z, _yaw(m.pose.orientation))
+
+    def odom_ned(self):
+        """Carrier velocity (north, east) and heading, NED, from its own odometry."""
+        with self.lock:
+            o = self.od
+        if o is None:
+            return None
+        yaw_ned = math.pi / 2 - o[3]
+        return (o[1] * math.cos(yaw_ned), o[1] * math.sin(yaw_ned), yaw_ned)
 
     def drive(self, v_forward, yaw_rate):
         t = Twist()
@@ -107,5 +140,4 @@ def enu_to_ned(x, y, z):
 
 
 def yaw_enu_to_ned(yaw_enu):
-    """ENU yaw (CCW from east) -> NED yaw (CW from north)."""
-    return float(np.pi / 2 - yaw_enu)
+    return float(math.pi / 2 - yaw_enu)
