@@ -23,14 +23,14 @@ with open(sys.argv[2], 'w') as o:
         o.write(f"file '{os.path.abspath(f)}'\nduration {max(d, 0.01):.3f}\n")
     o.write(f"file '{os.path.abspath(fs[-1])}'\n")
 PY
-  ffmpeg -y -loglevel error -f concat -safe 0 -i "$TMP/$s.txt" -r $FPS -pix_fmt yuv420p "$TMP/$s.mp4"
+  nice -n 19 ffmpeg -y -loglevel error -threads 1 -f concat -safe 0 -i "$TMP/$s.txt" -r $FPS -pix_fmt yuv420p "$TMP/$s.mp4"
 done
 # layout: left column of two 480x356 panels with a 4 px black rule between them and a
 # 4 px black rule before the 1280x720 simulation view -> 1764x720
-ffmpeg -y -loglevel error -i "$TMP/chase.mp4" -i "$TMP/traj.mp4" -i "$TMP/cam.mp4" -i "$TMP/banner.mp4" -filter_complex "
-  [0:v]scale=1280:720,pad=1284:720:4:0:black[r];
-  [1:v]scale=480:356,pad=480:360:0:0:black[tl];
-  [2:v]scale=480:356,pad=480:360:0:4:black[bl];
+nice -n 19 ffmpeg -y -loglevel error -threads 1 -i "$TMP/chase.mp4" -i "$TMP/traj.mp4" -i "$TMP/cam.mp4" -i "$TMP/banner.mp4" -filter_complex "
+  [0:v]scale=1280:720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Simulation View':fontcolor=white:fontsize=22:box=1:boxcolor=black@0.55:boxborderw=6:x=10:y=8,pad=1284:720:4:0:black[r];
+  [1:v]scale=480:356,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Trajectory':fontcolor=white:fontsize=22:box=1:boxcolor=black@0.55:boxborderw=6:x=10:y=8,pad=480:360:0:0:black[tl];
+  [2:v]scale=480:356,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Drone Camera View':fontcolor=white:fontsize=22:box=1:boxcolor=black@0.55:boxborderw=6:x=10:y=8,pad=480:360:0:4:black[bl];
   [tl][bl]vstack=inputs=2[l];
   [l][r]hstack=inputs=2[body];
   [3:v]scale=1764:56[bn];
