@@ -34,9 +34,5 @@ nice -n 19 ffmpeg -y -loglevel error -threads 1 -i "$TMP/chase.mp4" -i "$TMP/tra
   [tl][bl]vstack=inputs=2[l];
   [l][r]hstack=inputs=2[body];
   [3:v]scale=1764:56[bn];
-  [body][bn]vstack=inputs=2[v]" -map "[v]" -r $FPS -c:v libx264 -crf 20 -pix_fmt yuv420p "$TMP/body.mp4"
-# title card 2.5 s, clip, end card 3 s
-for c in title end; do ffmpeg -y -loglevel error -loop 1 -t $([ $c = title ] && echo 2.5 || echo 3) -i "$REC/$c.png" -r $FPS -pix_fmt yuv420p "$TMP/$c.mp4"; done
-printf "file '%s'\nfile '%s'\nfile '%s'\n" "$TMP/title.mp4" "$TMP/body.mp4" "$TMP/end.mp4" > "$TMP/all.txt"
-ffmpeg -y -loglevel error -f concat -safe 0 -i "$TMP/all.txt" -c copy "$OUT"
+  [body][bn]vstack=inputs=2[v]" -map "[v]" -r $FPS -c:v libx264 -crf 20 -pix_fmt yuv420p "$OUT"
 echo "[video] wrote $OUT ($(du -h "$OUT" | cut -f1))"

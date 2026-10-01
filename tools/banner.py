@@ -36,22 +36,6 @@ def main(csv_path, recdir):
         text(img, "loop closed" if r['loop_closed'] == '1' else "feedforward only", 1560, 36,
              0.7, (120, 255, 150) if r['loop_closed'] == '1' else (120, 160, 255))
         cv2.imwrite(os.path.join(out, f'{st:09.3f}.png'), img)
-    # cards
-    card = np.full((720 + H, W, 3), 20, np.uint8)
-    text(card, "Vision-guided landing on a moving carrier", 300, 300, 1.6, (235, 235, 235), 3)
-    text(card, "x500 quadrotor, stock PX4  |  carrier 0.75 m/s  |  ArUco markers  |  u = v_c + k e", 300, 370, 0.9)
-    text(card, "left: trajectory and the vehicle's camera     right: camera on the carrier", 300, 430, 0.9, (160, 160, 160))
-    cv2.imwrite(os.path.join(recdir, 'title.png'), card)
-    try:
-        c = json.load(open(csv_path[:-4] + '_contact.json'))
-        res = f"touchdown {c['centre_to_marker_mm']:.0f} mm from the aim point, heading aligned to the carrier"
-        a = c.get('acquired') or {}
-        acq = f"acquired at {a.get('range_at_acquire_m', float('nan')):.1f} m range, {a.get('t_acquire_s', float('nan')):.1f} s after the approach began"
-    except Exception:
-        res, acq = "run complete", ""
-    end = np.full((720 + H, W, 3), 20, np.uint8)
-    text(end, res, 240, 330, 1.2, (235, 235, 235), 2); text(end, acq, 240, 400, 0.9, (160, 160, 160))
-    cv2.imwrite(os.path.join(recdir, 'end.png'), end)
     print(f"[banner] {len(stamps)} frames + title/end -> {out}")
 
 
