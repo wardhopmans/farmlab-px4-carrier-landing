@@ -45,7 +45,7 @@ def ray_body(u, v, fx):
     return d / np.linalg.norm(d)
 
 
-def marker_offset_ned(u, v, apparent_px, q, fx, marker_size, cam_z):
+def marker_offset_ned(u, v, apparent_px, q, fx, marker_size, cam_xyz):
     """Vector from the vehicle BODY ORIGIN to the marker centre, NED metres.
 
     Returns (north, east, down). The horizontal part is the error the loop nulls;
@@ -54,7 +54,7 @@ def marker_offset_ned(u, v, apparent_px, q, fx, marker_size, cam_z):
     R = quat_to_R(q)
     rng = fx * marker_size / apparent_px
     p_cam = rng * (R @ ray_body(u, v, fx))            # marker rel. camera, NED
-    cam_rel_body = R @ np.array([0.0, 0.0, -cam_z])   # camera is cam_z ABOVE body = -z FRD
+    cam_rel_body = R @ np.asarray(cam_xyz, float)     # camera position, body FRD
     return cam_rel_body + p_cam
 
 

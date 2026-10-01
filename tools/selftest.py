@@ -13,21 +13,21 @@ def check(name, cond, detail=''):
 
 # geometry: level vehicle, marker straight below at 2 m -> offset (0,0,+2)
 q0 = (1.0, 0.0, 0.0, 0.0)
-p = geometry.marker_offset_ned(0, 0, fx * 0.15 / 2.0, q0, fx, 0.15, 0.0)
+p = geometry.marker_offset_ned(0, 0, fx * 0.15 / 2.0, q0, fx, 0.15, [0, 0, 0])
 check('range from apparent size', abs(p[2] - 2.0) < 1e-9, f'down={p[2]:.3f}')
 # +u is body RIGHT = +east at yaw 0;  +v is body BACKWARD = -north
-p = geometry.marker_offset_ned(100, 0, fx * 0.15 / 2.0, q0, fx, 0.15, 0.0)
+p = geometry.marker_offset_ned(100, 0, fx * 0.15 / 2.0, q0, fx, 0.15, [0, 0, 0])
 check('+u maps to +east (right)', p[1] > 0.1 and abs(p[0]) < 1e-6, f'n={p[0]:+.3f} e={p[1]:+.3f}')
-p = geometry.marker_offset_ned(0, 100, fx * 0.15 / 2.0, q0, fx, 0.15, 0.0)
+p = geometry.marker_offset_ned(0, 100, fx * 0.15 / 2.0, q0, fx, 0.15, [0, 0, 0])
 check('+v maps to -north (backward)', p[0] < -0.1 and abs(p[1]) < 1e-6, f'n={p[0]:+.3f} e={p[1]:+.3f}')
 # yaw 90 deg (facing east): body right is now SOUTH
 qy = (np.cos(np.pi/4), 0.0, 0.0, np.sin(np.pi/4))
-p = geometry.marker_offset_ned(100, 0, fx * 0.15 / 2.0, qy, fx, 0.15, 0.0)
+p = geometry.marker_offset_ned(100, 0, fx * 0.15 / 2.0, qy, fx, 0.15, [0, 0, 0])
 check('yaw rotates the mapping', p[0] < -0.1 and abs(p[1]) < 1e-6, f'n={p[0]:+.3f} e={p[1]:+.3f}')
 # camera lever arm: 10 deg roll moves the camera sideways by cam_z*sin(10)
 qr = (np.cos(np.radians(5)), np.sin(np.radians(5)), 0.0, 0.0)
-p0 = geometry.marker_offset_ned(0, 0, fx*0.15/2.0, qr, fx, 0.15, 0.0)
-p1 = geometry.marker_offset_ned(0, 0, fx*0.15/2.0, qr, fx, 0.15, 0.1)
+p0 = geometry.marker_offset_ned(0, 0, fx*0.15/2.0, qr, fx, 0.15, [0, 0, 0])
+p1 = geometry.marker_offset_ned(0, 0, fx*0.15/2.0, qr, fx, 0.15, [0, 0, -0.1])
 # a positive roll tips the top of the vehicle to the RIGHT, so a camera above the
 # body moves +east: the lever arm is +cam_z*sin(roll)
 check('camera lever arm applied', abs((p1 - p0)[1] - (+0.1*np.sin(np.radians(10)))) < 1e-9,

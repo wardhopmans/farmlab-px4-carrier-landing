@@ -13,6 +13,7 @@ PX4=$HOME/PX4-Autopilot; B=$PX4/build/px4_sitl_default/bin
 export GZ_SIM_RESOURCE_PATH=$HERE/sim:$PX4/Tools/simulation/gz/models
 export GZ_IP=127.0.0.1
 mkdir -p "$(dirname "$OUT")"
+python3 "$HERE/tools/gen_vehicle.py"
 
 # Kill by exact name or by a pattern that cannot match this script's own argv:
 # `gz si[m]` matches "gz sim" but the literal string "gz si[m]" does not match
@@ -28,7 +29,10 @@ gz sim -r -s --verbose=1 "$HERE/sim/world.sdf" > "${OUT%.csv}_gz.log" 2>&1 &
 sleep 5
 # `tail -f /dev/null |` keeps PX4's console shell fed: on a closed stdin it
 # re-prompts in a tight loop, 237 MB of "pxh>" a minute, and eats a core.
-( cd "$PX4" && HEADLESS=1 PX4_GZ_MODEL_POSE="0,0,0.3,0,0,0" \
+# PX4 spawns file://$PX4_GZ_MODELS/<model>/model.sdf; sim/ carries our composed
+# x500_mono_cam_down, and the stock x500 and mono_cam it includes resolve through
+# GZ_SIM_RESOURCE_PATH.
+( cd "$PX4" && HEADLESS=1 PX4_GZ_MODELS="$HERE/sim" PX4_GZ_MODEL_POSE="0,0,0.3,0,0,0" \
     bash -c 'tail -f /dev/null | make px4_sitl gz_x500_mono_cam_down' > "${OUT%.csv}_px4.log" 2>&1 ) &
 for i in $(seq 1 40); do "$B/px4-param" show COM_POWER_COUNT >/dev/null 2>&1 && break; sleep 1; done
 

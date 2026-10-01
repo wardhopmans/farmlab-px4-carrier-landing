@@ -77,6 +77,15 @@ reproduction of the old D9 set. Carrier acceptance (`tools/carrier_check.py`): 0
 for 0.75 commanded, 0.144 rad/s for 0.15, odometry heading drifting +3.7 deg in 8 s of
 turning - the cooperative channel's known cost.
 
+| s04 | 16 mm | heading commanded to the carrier's: skids along the panel, 0.0° relative at touchdown; frame check 0.99/0.99 under the 90° yaw, which validates the full-quaternion geometry in flight. Camera moved to the lab vehicle's lower plate (`vehicle.cam_xyz`, **placeholder until measured**), vehicle composed from the stock x500 and mono_cam by `tools/gen_vehicle.py` |
+
+**Vehicle.** The stock x500 airframe - the lab vehicle - with the stock mono_cam at
+the position in `config.yaml` `vehicle.cam_xyz` (body FRD: forward, right, down, from
+the top plate's centre). `tools/gen_vehicle.py` composes `sim/x500_mono_cam_down/` from
+the two stock models before every flight and `run.sh` points PX4 at it with
+`PX4_GZ_MODELS`; the PX4 tree is untouched. The three numbers are a placeholder: measure
+them on the vehicle and the geometry's lever arm follows.
+
 **Presentation clip**: `REC_DIR=<dir> REC_FPS=10 ./run.sh <out.csv>` records the drone
 camera (with the detector's verdicts drawn) and the carrier-mounted broadcast camera at
 10 frames per simulated second; `tools/trajectory_panel.py` renders the trajectory view

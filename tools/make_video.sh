@@ -25,11 +25,12 @@ with open(sys.argv[2], 'w') as o:
 PY
   ffmpeg -y -loglevel error -f concat -safe 0 -i "$TMP/$s.txt" -r $FPS -pix_fmt yuv420p "$TMP/$s.mp4"
 done
-# layout: left column 480 px wide (two 480x360 panels), right 1280x720 chase -> 1760x720
+# layout: left column of two 480x356 panels with a 4 px black rule between them and a
+# 4 px black rule before the 1280x720 simulation view -> 1764x720
 ffmpeg -y -loglevel error -i "$TMP/chase.mp4" -i "$TMP/traj.mp4" -i "$TMP/cam.mp4" -filter_complex "
-  [0:v]scale=1280:720[r];
-  [1:v]scale=480:360[tl];
-  [2:v]scale=480:360[bl];
+  [0:v]scale=1280:720,pad=1284:720:4:0:black[r];
+  [1:v]scale=480:356,pad=480:360:0:0:black[tl];
+  [2:v]scale=480:356,pad=480:360:0:4:black[bl];
   [tl][bl]vstack=inputs=2[l];
   [l][r]hstack=inputs=2[v]" -map "[v]" -r $FPS -c:v libx264 -crf 20 -pix_fmt yuv420p "$OUT"
 echo "[video] wrote $OUT ($(du -h "$OUT" | cut -f1))"

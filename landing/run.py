@@ -29,7 +29,7 @@ def main(out, yaw_rate=None):
     aim_id = next(i for i, m in markers.items() if m.get('aim'))
     aim = (g('aim.x'), g('aim.y'))
     order = [aim_id] + [i for i in markers if i != aim_id]
-    cam_z, skid_drop, deck_top = g('vehicle.cam_z'), g('vehicle.skid_drop'), g('vehicle.deck_top')
+    cam_xyz, skid_drop, deck_top = g('vehicle.cam_xyz'), g('vehicle.skid_drop'), g('vehicle.deck_top')
     k, max_v, max_age = g('control.k'), g('control.max_v'), g('control.vision_max_age')
     v_fwd = g('carrier.speed'); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
     dt = 1.0 / g('sim.rate_hz')
@@ -73,7 +73,10 @@ def main(out, yaw_rate=None):
         if px4.pos is None or px4.q is None:
             continue
         pos = np.array(px4.pos); q = px4.q; alt = -pos[2]
-        yaw_cmd = geometry.yaw_of(q) if phase == 'connect' else 0.0
+        od = gz.odom_ned()                              # the cooperative channel
+        # heading: hold the current one while engaging offboard, then the carrier's,
+        # so the skids lie along the panel instead of across it
+        yaw_cmd = geometry.yaw_of(q) if (phase == 'connect' or od is None) else od[2]
 
         # ---------------- vision: detected in the frame thread; age is in SIM time
         det, det_t = gz.latest_detection()
@@ -83,13 +86,12 @@ def main(out, yaw_rate=None):
         vis_age = (t_sim - last_vis_t) if last_vis is not None else 99.0
         fresh = last_vis is not None and vis_age <= max_age
         gd = truth(drone_name); gc = truth(carrier_name)
-        od = gz.odom_ned()                              # the cooperative channel
         e, used = None, -1
         if fresh and od is not None:
             used = next((i for i in order if i in last_vis), -1)
             if used >= 0:
                 mk = markers[used]
-                e = geometry.marker_offset_ned(*last_vis[used], q, fx, mk['size'], cam_z)
+                e = geometry.marker_offset_ned(*last_vis[used], q, fx, mk['size'], cam_xyz)
                 # lever arm from this marker to the aim point, carrier frame -> NED
                 along, left = mk['x'] - aim[0], mk['y'] - aim[1]
                 c_, s_ = math.cos(od[2]), math.sin(od[2])
@@ -115,7 +117,7 @@ def main(out, yaw_rate=None):
             c_, s_ = math.cos(gc[1]), math.sin(gc[1])
             tgt = gc[0] + np.array([aim[0]*c_ - aim[1]*s_, aim[0]*s_ + aim[1]*c_, 0.0])
             d = -g('descent.hover_alt')
-            px4.send_position(tgt[0], tgt[1], d, 0.0)
+            px4.send_position(tgt[0], tgt[1], d, yaw_cmd)
             if e is not None and np.linalg.norm(pos[:2] - tgt[:2]) < 0.4 and abs(-pos[2] - g('descent.hover_alt')) < 0.3:
                 phase, t_phase = 'check', time.time(); check_buf = []
                 print('[run] above the marker with vision, running the frame check')
@@ -123,7 +125,7 @@ def main(out, yaw_rate=None):
         elif phase == 'check':
             # square of +-0.3 m around the marker, 2 s a corner, so both axes sweep
             corner = [(0.3, 0), (0, 0.3), (-0.3, 0), (0, -0.3)][int((time.time() - t_phase) / 2.0) % 4]
-            px4.send_position(tgt[0] + corner[0], tgt[1] + corner[1], -g('descent.hover_alt'), 0.0)
+            px4.send_position(tgt[0] + corner[0], tgt[1] + corner[1], -g('descent.hover_alt'), yaw_cmd)
             if e is not None and det_t != getattr(main, '_last_ck', None):
                 main._last_ck = det_t
                 gd_at, gc_at = truth(drone_name, det_t), truth(carrier_name, det_t)
@@ -154,9 +156,9 @@ def main(out, yaw_rate=None):
             closed = want_closed and e is not None
             u = control.law(e[:2], vc, k, max_v=max_v) if closed else vc.copy()
             if alt_cmd is not None:                   # hold altitude (track, or vision lost above cutoff)
-                px4.send_velocity_alt(u[0], u[1], -alt_cmd, 0.0); u_d = 0.0
+                px4.send_velocity_alt(u[0], u[1], -alt_cmd, yaw_cmd); u_d = 0.0
             else:
-                u_d = desc.rate; px4.send_velocity(u[0], u[1], u_d, 0.0)
+                u_d = desc.rate; px4.send_velocity(u[0], u[1], u_d, yaw_cmd)
             if phase == 'track' and alt_cmd is None:
                 phase = 'descend'; print(f'[run] descending at {desc.rate} m/s')
             # geometric touchdown: skid underside reaches the deck surface
@@ -175,7 +177,7 @@ def main(out, yaw_rate=None):
 
         elif phase == 'done':
             gz.drive(v_fwd, w)
-            px4.send_velocity(vc[0], vc[1], 0.3, 0.0)
+            px4.send_velocity(vc[0], vc[1], 0.3, yaw_cmd)
             if time.time() - t_phase > 2.0:
                 gz.drive(0.0, 0.0); px4.land(); fh.close()
                 print('[run] complete'); return 0

@@ -34,7 +34,11 @@ markers:                # DICT_4X4_50; positions in the ROVER frame (x forward, 
 aim: {x: 0.250, y: 0.000}   # v1: 0.25 m forward of the rover origin
 
 vehicle:                # MEASURED  x500_mono_cam_down and x500_base model.sdf
-  cam_z: 0.100          #   camera above base_link, no horizontal lever arm
+  # Camera position in the body frame, FRD metres (x forward, y right, z DOWN), from
+  # the top plate's centre. The stock model has it 0.10 m ABOVE the body; the lab
+  # vehicle carries it on the lower plate, between the skids and to one side.
+  # UNMEASURED PLACEHOLDER - replace with the three measured numbers.
+  cam_xyz: [0.000, 0.050, 0.080]
   skid_len: 0.250       #   base_link_collision_3/4, along body x
   skid_sep: 0.264       #   centre to centre
   skid_drop: 0.227      #   underside below base_link
