@@ -52,10 +52,26 @@ CHOSEN ones are tuning knobs.
 Carried over unchanged: the PX4 preflight parameter set, the commander-takeoff-then-offboard
 order, the physics step, the identified plant, the gain, the X500 skid geometry.
 
-## Not yet done
+## Status
 
-* First flight. `io_gz.py`, `io_px4.py`, `run.py` and `run.sh` are written against APIs that
-  are proven on this machine but have not been flown together.
-* Plant re-identification on the MAVLink command path (one velocity step).
-* The EKF heading error of ~4° seen in the previous stack will still be present; it is a
-  property of the simulated EKF with magnetometer checks disabled, not of this code.
+Flown. Eight flights on 2026-10-01; the first seven found harness faults, none in the law:
+
+| flight | touchdown | what it found |
+|---|---|---|
+| 1 | — | ground-truth deck height 0.30 m off (pose reported at the deck link); stock rover's wheels fought the kinematic drive, 0.53 m/s for 0.75 commanded; PX4 console spinning on a closed stdin, 237 MB/min |
+| 2–5 | 46, 24, 9, 43 mm | detector succeeding on only ~10 % of frames at every altitude |
+| 6–7 | — / 62 mm | frames dumped: the marker's white quiet zone rendered mid-grey, so the candidate square became the 0.2 m sheet |
+| **8** | **15 mm** | marker as a rough dielectric (`metalness 0`): detection 83 % of frames, vision fresh 100 %, loop closed through the whole descent, range ratio 1.02 flat from 2.4 m to 0.3 m, frame-check scale 0.92/1.00 |
+
+**The marker layout is not v1's.** One 150 mm marker at the aim point is a different
+deck from the three-tag v1 layout the D9 comparison was run on, so these numbers are a
+new baseline and do not reproduce the old 14 mm; what carries over is the plant, the
+gain, the carrier motion, the descent law and the scoring definitions. Reproducing v1's
+layout here is ~25 lines of SDF and ~50 of node (handover order and lever arm back).
+
+Still open: plant re-identification on the MAVLink command path (one velocity step),
+and the ~4° EKF heading bias, which belongs to the simulated EKF with magnetometer
+checks disabled, not to this code.
+
+`GRAB_DIR=<dir> ./run.sh ...` saves every 45th camera frame with the detector's verdict
+drawn on - the diagnostic that found the material fault. Off by default.

@@ -10,6 +10,9 @@ import numpy as np
 
 _DICT = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
 _PARAMS = cv2.aruco.DetectorParameters_create()
+# Sub-pixel corner refinement: the adaptive threshold grows the black square by
+# about a pixel per edge, which at 32 px apparent size is a 3 % range error.
+_PARAMS.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
 
 
 def detect(gray, marker_id, cx, cy):

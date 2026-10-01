@@ -28,13 +28,27 @@
         <geometry><box><size>0.60 0.60 0.300</size></box></geometry>
         <material><ambient>0.80 0.80 0.80 1</ambient><diffuse>0.80 0.80 0.80 1</diffuse></material>
       </visual>
-      <!-- 0.200 m sheet; the black square is 6/8 of it = 0.150 m (config marker.size) -->
+      <!-- 0.200 m sheet; the black square is 6/8 of it = 0.150 m (config marker.size).
+           A thin BOX, not a <plane>: rendered as a plane the texture's 1-cell black
+           border was filtered into the quiet zone and the detector found a candidate
+           on ~10 % of frames. The previous stack's tags were thin boxes with ~47 px
+           per cell and decoded reliably; same recipe here, 48 px per cell. -->
       <visual name="marker">
-        <pose>0 0 0.3012 0 0 0</pose>
-        <geometry><plane><normal>0 0 1</normal><size>0.200 0.200</size></plane></geometry>
+        <pose>0 0 0.3015 0 0 0</pose>
+        <geometry><box><size>0.200 0.200 0.001</size></box></geometry>
         <material>
           <diffuse>1 1 1 1</diffuse>
-          <pbr><metal><albedo_map>model://carrier/marker.png</albedo_map></metal></pbr>
+          <specular>0.1 0.1 0.1 1</specular>
+          <!-- Paper is a rough dielectric. Left at the <metal> workflow defaults the
+               white quiet zone rendered mid-grey - darker than the chassis - and the
+               detector's candidate became the whole 0.2 m sheet instead of the
+               0.15 m black square. Explicit, so the render does not depend on a
+               default that is not the material's. -->
+          <pbr><metal>
+            <albedo_map>model://carrier/marker.png</albedo_map>
+            <metalness>0.0</metalness>
+            <roughness>0.9</roughness>
+          </metal></pbr>
         </material>
       </visual>
     </link>

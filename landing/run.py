@@ -38,7 +38,7 @@ def main(out, yaw_rate=None):
 
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     fh = open(out, 'w', newline=''); wr = csv.writer(fh)
-    wr.writerow(['t', 'phase', 'u_px', 'v_px', 'size_px', 'vis_age',
+    wr.writerow(['t', 't_sim', 'n_frames', 'phase', 'u_px', 'v_px', 'size_px', 'vis_age', 'det_t',
                  'e_n', 'e_e', 'e_d', 'vc_n', 'vc_e', 'u_n', 'u_e', 'u_d',
                  'alt', 'yaw', 'gt_dn', 'gt_de', 'gt_dd', 'gt_dyaw',
                  'gt_cn', 'gt_ce', 'gt_cd', 'gt_cyaw', 'loop_closed'])
@@ -51,8 +51,8 @@ def main(out, yaw_rate=None):
     contact = None; last_frame_t = -1.0
     check_buf = []
 
-    def truth(name):
-        p = gz.truth(name)
+    def truth(name, at=None):
+        p = gz.truth(name) if at is None else gz.truth_at(name, at)
         if p is None:
             return None
         n, e, d = enu_to_ned(p[0], p[1], p[2])
@@ -71,8 +71,8 @@ def main(out, yaw_rate=None):
         det, det_t = gz.latest_detection()
         if det is not None and det_t != last_vis_t:
             last_vis, last_vis_t = det, det_t
-        _, ft = gz.latest_frame()
-        vis_age = (ft - last_vis_t) if last_vis is not None else 99.0
+        t_sim = gz.sim_time()
+        vis_age = (t_sim - last_vis_t) if last_vis is not None else 99.0
         fresh = last_vis is not None and vis_age <= max_age
         e = geometry.marker_offset_ned(*last_vis, q, fx, msize, cam_z) if fresh else None
 
@@ -105,8 +105,11 @@ def main(out, yaw_rate=None):
             # square of +-0.3 m around the marker, 2 s a corner, so both axes sweep
             corner = [(0.3, 0), (0, 0.3), (-0.3, 0), (0, -0.3)][int((time.time() - t_phase) / 2.0) % 4]
             px4.send_position(gc[0][0] + corner[0], gc[0][1] + corner[1], -g('descent.hover_alt'), 0.0)
-            if fresh and gd is not None:
-                check_buf.append((e[:2], (gc[0] - gd[0])[:2]))
+            if fresh and det_t != getattr(main, '_last_ck', None):
+                main._last_ck = det_t
+                gd_at, gc_at = truth(drone_name, det_t), truth(carrier_name, det_t)
+                if gd_at and gc_at:
+                    check_buf.append((e[:2], (gc_at[0] - gd_at[0])[:2]))
             if time.time() - t_phase > 8.0:
                 V = np.array([a for a, _ in check_buf]); T = np.array([b for _, b in check_buf])
                 ok = len(V) > 20
@@ -156,7 +159,8 @@ def main(out, yaw_rate=None):
         # ---------------- log
         lv = last_vis if last_vis else (float('nan'),) * 3
         en = e if e is not None else (float('nan'),) * 3
-        row = [f'{t:.3f}', phase, f'{lv[0]:.1f}', f'{lv[1]:.1f}', f'{lv[2]:.1f}', f'{vis_age:.3f}',
+        row = [f'{t:.3f}', f'{t_sim:.3f}', gz.n_frames, phase, f'{lv[0]:.1f}', f'{lv[1]:.1f}',
+               f'{lv[2]:.1f}', f'{vis_age:.3f}', f'{last_vis_t:.3f}',
                *(f'{x:.4f}' for x in en), *(f'{x:.4f}' for x in vc), f'{u[0]:.4f}', f'{u[1]:.4f}',
                f'{u_d:.3f}', f'{alt:.3f}', f'{geometry.yaw_of(q):.4f}']
         for gt in (gd, gc):
