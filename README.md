@@ -112,3 +112,8 @@ checks disabled, not to this code.
 `REC_DIR=<dir> ./run.sh ...` records every camera frame (the drone's with the detector's
 verdicts drawn on) at `REC_FPS` per simulated second - the diagnostic that found the
 material fault, and the input to the presentation clip. Off by default.
+
+## Credits
+
+The marker handover - a terminal marker at the aim point, larger ones for range - and
+the r1_rover-as-carrier concept come from Gupta's earlier work on this project.

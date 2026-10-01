@@ -14,6 +14,7 @@ export GZ_SIM_RESOURCE_PATH=$HERE/sim:$PX4/Tools/simulation/gz/models
 export GZ_IP=127.0.0.1
 mkdir -p "$(dirname "$OUT")"
 python3 "$HERE/tools/gen_vehicle.py"
+python3 "$HERE/tools/gen_carrier.py"
 
 # Kill by exact name or by a pattern that cannot match this script's own argv:
 # `gz si[m]` matches "gz sim" but the literal string "gz si[m]" does not match
