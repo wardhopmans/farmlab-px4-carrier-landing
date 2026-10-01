@@ -62,10 +62,12 @@ vehicle:                # MEASURED  x500_mono_cam_down and x500_base model.sdf
   skid_drop: 0.227      #   underside below base_link
   deck_top: 0.301       #   deck surface above the carrier model origin (ground), carrier/model.sdf
 
-plant:                  # IDENTIFIED through the uXRCE-DDS command path. RE-VERIFY on the
-  wn: 3.0               # MAVLink path before trusting k: one velocity step, tools/velstep.
-  zeta: 0.85
-  t_dead: 0.211
+plant:                  # IDENTIFIED on THIS stack (MAVLink path), 2026-10-01, MISSION=velstep
+  wn: 4.0               # rad/s   (previous repo, DDS path: 3.0)
+  zeta: 1.15            #         (0.85)
+  t_dead: 0.200         # s       (0.211)
+  # k = 0.9351 gives 52.4 deg phase margin at 0.869 rad/s on this plant; k = 1.00
+  # would give exactly 50 deg. Left at 0.9351 so the batch below is comparable.
 
 mechanism:
   capture_x: 0.630      # DESIGN    rear roof area, along the carrier

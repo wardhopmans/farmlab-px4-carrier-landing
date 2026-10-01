@@ -90,6 +90,31 @@ them on the vehicle and the geometry's lever arm follows.
 | e25 / e35 | 2.5 m start-fix error: acquired at 3.5 m. 3.5 m error: **recorded miss**, never seen in 60 s - the 100° camera's footprint at 2.5 m is ±3 m |
 | s06 | 39 mm | **three markers** on v1's structure: 50 mm at the aim (fits among the bars), 150 mm bridge where v1 had tag 11, 300 mm for acquisition. Handover measured: the 50 mm takes over at ~2.0 m. Camera as an explicit link on the lower plate, verified in a zero-gravity test from its own frame |
 
+## Feedback comparison (2026-10-01)
+
+Plant re-identified on this stack with a velocity step (`MISSION=velstep`): ωₙ 4.0 rad/s,
+ζ 1.15, 200 ms dead time (the previous repo's DDS path gave 3.0 / 0.85 / 211 ms). The
+inherited `k = 0.9351` gives a 52.4° phase margin here, against the 50° it was designed
+for, so the gain transfers; `k = 1.00` would be exactly 50°.
+
+Three feedback laws, same `k`, `ti = 5/ω_c`, `td = 0.2 s`, three runs each, centre to
+aim at first skid contact:
+
+| law | straight | turning 0.15 rad/s |
+|---|---|---|
+| P + feedforward | 23 mm (MAD 2) | 27 mm (MAD 11) |
+| PI + feedforward | **16 mm (MAD 1)** | **24 mm (MAD 3)** |
+| PID + feedforward | 22 mm (MAD 3) | 32 mm (MAD 4) |
+
+What the integrator buys is visible in the residual's direction: with P the vehicle
+lands 16–49 mm *ahead* of the aim point, because the odometry reports 0.750 m/s while
+the wheels achieve 0.741 - a 1 % over-feedforward whose standing error is `Δv/k` ≈
+10–20 mm. PI and PID remove it (along-track residual within ±26 mm, both signs). D
+adds nothing on an error sampled at the detector's rate, as expected. The cross-track
+residual in the turn is within ±30 mm for all three laws. n = 3 per cell: differences of
+5–10 mm are indicative, not established. The centripetal feedforward (`tau_ff`) was not
+exercised.
+
 **Camera position trap.** The x500 model's origin is at ground level, 0.24 m below
 `base_link`. An include pose is model-relative, so a camera written as "8 cm below
 the body" landed 32 cm below it - under the skids - and PX4's stock `0 0 .10`

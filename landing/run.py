@@ -261,7 +261,7 @@ def _contact(t, gd, gc, q, C):
     aim = (g('aim.x'), g('aim.y'))
     return {'t': t, 'centre_xy': centre, 'aim_xy': list(aim), 'skids': skids,
             'centre_to_marker_mm': math.hypot(centre[0] - aim[0], centre[1] - aim[1]) * 1000,
-            'heading_rel_carrier_deg': math.degrees(geometry.yaw_of(q) - cyaw),
+            'heading_rel_carrier_deg': (math.degrees(geometry.yaw_of(q) - cyaw) + 180) % 360 - 180,
             'drone_rpy_deg': [math.degrees(v) for v in _rpy(q)]}
 
 
