@@ -34,6 +34,7 @@ def main(out, yaw_rate=None, start_error=None, law=None):
     law = law or g('control.law'); tau_ff = g('control.tau_ff')
     fb = control.Feedback(k, law, g('control.ti'), g('control.td'), g('control.tau_d'), g('control.i_max'))
     mission = os.environ.get('MISSION', 'land')         # 'velstep' re-identifies the plant
+    do_check = os.environ.get('CHECK', '1') != '0'      # CHECK=0: no ground truth touches the mission
     print(f'[run] law {law}  k {k}  ti {g("control.ti")}  td {g("control.td")}  tau_ff {tau_ff}  mission {mission}')
     v_fwd = g('carrier.speed'); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
     start_enu = g('carrier.start_enu')
@@ -147,7 +148,9 @@ def main(out, yaw_rate=None, start_error=None, law=None):
                             'reported_position_error_m': rep_err, 'marker': used}
                 print(f'[run] ACQUIRED marker {used} after {acquired["t_acquire_s"]:.1f} s, '
                       f'{dist:.2f} m from the carrier; reported position was {rep_err:.2f} m off')
-                phase, t_phase = 'check', time.time(); check_buf = []
+                phase, t_phase = ('check' if do_check else 'track'), time.time(); check_buf = []
+                if not do_check:
+                    print(f'[run] tracking (frame check skipped); carrier {v_fwd} m/s, yaw rate {w} rad/s')
             elif time.time() - t_phase > acq_timeout:
                 print(f'[run] MISS: no marker seen within {acq_timeout:.0f} s of the approach')
                 with open(out[:-4] + '_contact.json', 'w') as cf:
