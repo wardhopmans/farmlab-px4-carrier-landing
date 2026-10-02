@@ -6,7 +6,7 @@
 #   DESIGN     a mechanism target, used only for scoring
 
 control:
-  law: p                # CHOSEN    p | pi | pid - feedback terms on the position error
+  law: pi               # CHOSEN    p | pi | pid. pi: 14.8 mm in the turn vs 33.4 for p (n=10, README)
   k: 0.9351             # DERIVED   50 deg phase margin on the plant below; crossover 0.897 rad/s
   ti: 5.576             # DERIVED   5 / w_c (the previous repo's D1 rule); used by pi, pid
   td: 0.2               # CHOSEN    s; used by pid. ti/4 would be 1.4 s and amplify detector noise
