@@ -148,6 +148,15 @@ checks disabled, not to this code.
 verdicts drawn on) at `REC_FPS` per simulated second - the diagnostic that found the
 material fault, and the input to the presentation clip. Off by default.
 
+## Then and now
+
+`docs/figures/then_and_now.png` puts the skid footprints of Gupta's MPC (v0 deck with the
+funnel), the previous repo's P + feedforward (v1 deck, old measurement chain) and this
+stack's PI side by side on the same axes, each scored against its own aim point. MPC:
+straight 55 mm with 4 of 10 runs never reaching the deck, turning 279 mm with 6 of 10;
+P + feedforward: 14 / 149 mm; PI here: 15 / 15 mm, both skids inside the capture area in
+20 of 20. Rendered by `tools/compare_then_now.py` in the archived repository.
+
 ## Credits
 
 The marker handover - a terminal marker at the aim point, larger ones for range - and
