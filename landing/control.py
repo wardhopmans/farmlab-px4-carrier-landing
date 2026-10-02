@@ -48,15 +48,18 @@ class Feedback:
 
         u_fb = k e  +  (k/ti) ∫ e dt  +  k td de/dt
 
-    The integral is clamped (anti-windup) and reset whenever the loop opens, so a
-    vision dropout cannot wind it up. The derivative is taken only when a NEW
+    The integral is accumulated only while |e| < i_band (conditional integration),
+    clamped, and reset whenever the loop opens. Without the band the integrator
+    wound up during the 3 m acquisition transient and was still unwinding at
+    touchdown, landing the vehicle 40 mm ahead of the aim point every time. The derivative is taken only when a NEW
     detection arrives, over the detection interval, and first-order filtered with
     tau_d, because the error is sampled at the detector's 5-30 Hz, not the loop's.
     Design rule carried from the previous repo's D1: ti = 5 / w_c; td is a free
     choice - a classic ti/4 is far too much for a noisy vision error.
     """
-    def __init__(self, k, law='p', ti=5.576, td=0.2, tau_d=0.2, i_max=0.5):
+    def __init__(self, k, law='p', ti=5.576, td=0.2, tau_d=0.2, i_max=0.5, i_band=0.5):
         self.k, self.law, self.ti, self.td, self.tau_d, self.i_max = k, law, ti, td, tau_d, i_max
+        self.i_band = i_band
         self.reset()
 
     def reset(self):
@@ -66,7 +69,8 @@ class Feedback:
         """e: NED error (m); t_det: timestamp of the detection e came from; dt: loop period."""
         e = np.asarray(e, float); u = self.k * e
         if self.law in ('pi', 'pid'):
-            self.i = np.clip(self.i + e * dt, -self.i_max * self.ti / self.k, self.i_max * self.ti / self.k)
+            if np.linalg.norm(e) < self.i_band:
+                self.i = np.clip(self.i + e * dt, -self.i_max * self.ti / self.k, self.i_max * self.ti / self.k)
             u = u + (self.k / self.ti) * self.i
         if self.law == 'pid':
             if self.e_prev is not None and t_det != self.t_prev and t_det > self.t_prev:
