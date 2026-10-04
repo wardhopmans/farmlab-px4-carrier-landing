@@ -23,6 +23,9 @@ cooperative:            # what the carrier REPORTS; nothing else about it reache
   # uncertainty; [0, 0] is odometry alone. Acquisition is measured either way.
   start_error_ned: [0.0, 0.0]   # CHOSEN  metres (north, east)
   acquire_timeout_s: 60.0       # CHOSEN  no marker seen by then -> recorded as a miss
+  # Degradation knobs for the sensitivity test, as environment variables so a batch
+  # can sweep them: COOP_SPEED_SCALE (1.0), COOP_HEADING_BIAS_DEG (0), COOP_VEL_NOISE
+  # (m/s, 0), COOP_LATENCY_S (0). Nominal is exact odometry.
 
 descent:
   hover_alt: 2.5        # CHOSEN    m; the 150 mm marker is 32 px here, floor is ~18

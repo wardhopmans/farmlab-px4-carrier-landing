@@ -18,6 +18,14 @@ from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.msgs10.twist_pb2 import Twist
 
 _REC = os.environ.get('REC_DIR')
+# Cooperative-channel degradation, for testing how much of the landing accuracy
+# rests on the carrier's report. Nominal is exact odometry; a GNSS+compass on a
+# car is roughly: speed within 5-10 %, heading within 5 deg, 0.1-0.2 m/s of
+# velocity noise, a few hundred ms of latency.
+_SPEED_SCALE = float(os.environ.get('COOP_SPEED_SCALE', '1.0'))
+_HEADING_BIAS = math.radians(float(os.environ.get('COOP_HEADING_BIAS_DEG', '0.0')))
+_VEL_NOISE = float(os.environ.get('COOP_VEL_NOISE', '0.0'))        # m/s, 1 sigma per axis
+_LATENCY = float(os.environ.get('COOP_LATENCY_S', '0.0'))
 _REC_FPS = float(os.environ.get('REC_FPS', '10'))
 
 
@@ -33,6 +41,8 @@ class Gz:
         self.det, self.det_t, self.n_frames = None, -1.0, 0
         self.gt, self.hist, self.t_sim = {}, {}, 0.0    # ENU poses, with history for truth_at
         self.od = None                                  # (t, v_fwd, w, yaw_enu) from /r1/odom
+        self.od_hist = deque(maxlen=200)                # for the latency knob
+        self.rng = np.random.default_rng(0)
         self.drone, self.carrier = drone_model, carrier_model
         cams = {'cam': f'/world/{world}/model/{drone_model}/link/camera_link/sensor/imager/image',
                 'chase': '/chase/image'}
@@ -120,15 +130,21 @@ class Gz:
         with self.lock:
             self.od = (ts, m.twist.linear.x, m.twist.angular.z, _yaw(m.pose.orientation),
                        m.pose.position.x, m.pose.position.y)
+            self.od_hist.append(self.od)
 
     def odom_ned(self):
         """Carrier velocity (north, east) and heading, NED, from its own odometry."""
         with self.lock:
             o = self.od
+            if o is not None and _LATENCY > 0:          # serve the report that is _LATENCY old
+                old = [h for h in self.od_hist if h[0] <= o[0] - _LATENCY]
+                o = old[-1] if old else None
         if o is None:
             return None
-        yaw_ned = math.pi / 2 - o[3]
-        return (o[1] * math.cos(yaw_ned), o[1] * math.sin(yaw_ned), yaw_ned, -o[2])   # NED yaw rate = -ENU
+        yaw_ned = math.pi / 2 - o[3] + _HEADING_BIAS
+        v = o[1] * _SPEED_SCALE
+        n = self.rng.normal(0.0, _VEL_NOISE, 2) if _VEL_NOISE > 0 else (0.0, 0.0)
+        return (v * math.cos(yaw_ned) + n[0], v * math.sin(yaw_ned) + n[1], yaw_ned, -o[2])
 
     def carrier_reported_ned(self, start_enu, start_error_ned=(0.0, 0.0)):
         """Where the carrier SAYS it is: known start fix + odometry, NED. The odom
