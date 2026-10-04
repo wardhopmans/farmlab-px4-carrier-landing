@@ -148,6 +148,43 @@ checks disabled, not to this code.
 verdicts drawn on) at `REC_FPS` per simulated second - the diagnostic that found the
 material fault, and the input to the presentation clip. Off by default.
 
+## What the vehicle knows about the carrier, and what it costs when that is wrong
+
+Below ~2 m the landing runs on the camera and the carrier's reported velocity alone;
+nothing from ground truth (`CHECK=0`). The report carries speed and heading (for the
+feedforward and the outer markers' lever arms) and position (for the approach only).
+In the campaign it was exact odometry. Degraded to what a GNSS and compass on a car
+deliver, PI, turning carrier, three runs each (`COOP_*` environment knobs):
+
+| carrier report wrong by | median | worst | residual |
+|---|---|---|---|
+| nothing (campaign, n = 10) | 14.8 mm | 36 | — |
+| speed 10 % low | 31.3 mm | 61 | 29 mm outside |
+| heading +5° | 41.4 mm | 55 | 38 mm ahead |
+| 0.15 m/s noise + 300 ms latency | 22.9 mm | 27 | — |
+| all three at once | 59.4 mm | 89 | 59 mm outside |
+
+Every one of the 12 landed with both skids inside the capture area: a car-grade
+beacon costs precision, not capture. Heading is the sensitive input, speed next;
+noise and latency barely register.
+
+Most of the heading cost has a seam behind it: a heading error rotates the outer
+markers' lever arms, the integrator learns that setpoint during the hover, and the
+handover to the aim marker at ~2 m leaves too little descent to unwind it. Integrating
+only while on the aim marker (`control.i_on_aim_only`, `I_ON_AIM=1`) closes it on the
+straight and helps in the turn:
+
+| all three errors at once | integrator on any marker | integrator on the aim marker only |
+|---|---|---|
+| straight | 39.8 mm (+40 ahead) | **20.3 mm** (+18) |
+| turning | 59.4 mm (59 outside) | **47.1 mm** (47 outside) |
+
+What remains in the turn is the heading bias itself, rotating at the carrier's yaw
+rate where an integrator cannot follow: 5° costs ~45 mm outside. That sets the
+beacon's specification rather than the controller's - heading to 1-2° (dual-antenna
+GNSS or a calibrated compass) for landings under ~20 mm in turns. The switch is off by
+default pending a nominal-channel check; it is the recommended setting on hardware.
+
 ## Then and now
 
 `docs/figures/then_and_now.png` puts the skid footprints of Gupta's MPC (v0 deck with the
