@@ -10,12 +10,12 @@ against the identified plant (wn 3.0 rad/s, zeta 0.85, dead time 211 ms).
 import numpy as np
 
 
-def law(e_ned, v_c_ned, k, a_c_ned=None, tau_ff=0.0, max_v=2.0, fb=None, t_det=0.0, dt=0.05):
+def law(e_ned, v_c_ned, k, a_c_ned=None, tau_ff=0.0, max_v=2.0, fb=None, t_det=0.0, dt=0.05, allow_i=True):
     """Horizontal velocity command, NED (north, east), m/s.
 
     u = v_c + feedback(e) [+ tau_ff * a_c].  With fb=None the feedback is k*e.
     """
-    u_fb = fb.step(e_ned, t_det, dt) if fb is not None else k * np.asarray(e_ned, float)
+    u_fb = fb.step(e_ned, t_det, dt, allow_i) if fb is not None else k * np.asarray(e_ned, float)
     u = np.asarray(v_c_ned, float) + u_fb
     if a_c_ned is not None and tau_ff > 0.0:
         u = u + tau_ff * np.asarray(a_c_ned, float)
@@ -65,11 +65,11 @@ class Feedback:
     def reset(self):
         self.i = np.zeros(2); self.e_prev = None; self.t_prev = None; self.d = np.zeros(2)
 
-    def step(self, e, t_det, dt):
+    def step(self, e, t_det, dt, allow_i=True):
         """e: NED error (m); t_det: timestamp of the detection e came from; dt: loop period."""
         e = np.asarray(e, float); u = self.k * e
         if self.law in ('pi', 'pid'):
-            if np.linalg.norm(e) < self.i_band:
+            if allow_i and np.linalg.norm(e) < self.i_band:
                 self.i = np.clip(self.i + e * dt, -self.i_max * self.ti / self.k, self.i_max * self.ti / self.k)
             u = u + (self.k / self.ti) * self.i
         if self.law == 'pid':

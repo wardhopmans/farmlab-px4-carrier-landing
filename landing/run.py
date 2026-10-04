@@ -32,6 +32,7 @@ def main(out, yaw_rate=None, start_error=None, law=None):
     cam_xyz, skid_drop, deck_top = g('vehicle.cam_xyz'), g('vehicle.skid_drop'), g('vehicle.deck_top')
     k, max_v, max_age = g('control.k'), g('control.max_v'), g('control.vision_max_age')
     law = law or g('control.law'); tau_ff = g('control.tau_ff')
+    i_on_aim = os.environ.get('I_ON_AIM', '1' if g('control.i_on_aim_only') else '0') == '1'
     fb = control.Feedback(k, law, g('control.ti'), g('control.td'), g('control.tau_d'), g('control.i_max'), g('control.i_band'))
     mission = os.environ.get('MISSION', 'land')         # 'velstep' re-identifies the plant
     do_check = os.environ.get('CHECK', '1') != '0'      # CHECK=0: no ground truth touches the mission
@@ -202,7 +203,7 @@ def main(out, yaw_rate=None, start_error=None, law=None):
             alt_cmd, want_closed = desc.step(t_sim, alt)      # simulation time: 15 s of track is 15 s
             closed = want_closed and e is not None
             if closed:
-                u = control.law(e[:2], vc, k, ac, tau_ff, max_v, fb, last_vis_t, dts)
+                u = control.law(e[:2], vc, k, ac, tau_ff, max_v, fb, last_vis_t, dts, allow_i=(used == aim_id or not i_on_aim))
             else:
                 fb.reset(); u = vc.copy()
             if alt_cmd is not None:                   # hold altitude (track, or vision lost above cutoff)

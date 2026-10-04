@@ -13,6 +13,11 @@ control:
   tau_d: 0.2            # CHOSEN    s; first-order filter on the derivative
   i_max: 0.5            # CHOSEN    m/s the integral term may contribute
   i_band: 0.5           # CHOSEN    m; the integrator runs only inside this error (anti-windup)
+  # Integrate only while tracking the AIM marker, which has no lever arm. A heading
+  # error on the cooperative channel rotates the outer markers' lever arms, and an
+  # integrator that runs on them memorises a setpoint ~0.27 m * sin(bias) off the
+  # true aim; the handover at ~2 m leaves too little descent to unwind it.
+  i_on_aim_only: false  # CHOSEN    tested under a degraded channel, README
   tau_ff: 0.0           # CHOSEN    lead on the carrier's centripetal acceleration, s (0.63 was D1's value)
   max_v: 2.0            # CHOSEN    horizontal command clamp, m/s
   vision_max_age: 0.5   # CHOSEN    a detection older than this is not a measurement, s
