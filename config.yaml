@@ -52,6 +52,7 @@ camera:                 # MEASURED  from the live camera_info of mono_cam, 1280x
 
 camera_real:            # MEASURED  2026-10-06, the lab Logitech on the Pi 4, 1280x720 MJPG; fx from the 50 mm marker
   fx: 933.0             #           at 1.00 m (932) and 0.50 m (934); cx, cy = image centre; 69 x 42 deg field of view
+                        #           decode floor, auto exposure: the 50 mm marker 151/151 at 2.0 m (22.7 px), 139/143 at 2.5 m (17.7 px)
   cx: 640.0
   cy: 360.0
   width: 1280
