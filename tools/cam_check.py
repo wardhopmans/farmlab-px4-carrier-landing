@@ -45,7 +45,9 @@ while time.time() - t0 < secs:
     t_det += time.time() - t
     for i, row in det.items():
         seen.setdefault(i, []).append(row)
-    frames.append((t, det)); last = (frame, det)
+    frames.append((t, det))
+    if det or last is None or not last[1]:                # keep the last frame that saw a marker
+        last = (frame.copy(), det)                              # OpenCV reuses the frame buffer
     if log:
         for i, (u, v, s) in (det.items() or {-1: (0.0, 0.0, 0.0)}.items()):
             log.write(f'{t - t0:.3f},{i},{u:.1f},{v:.1f},{s:.1f}\n')
