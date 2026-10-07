@@ -8,10 +8,12 @@ points at sim/. Nothing in the PX4 tree is touched. Run by run.sh before every f
 Config gives the camera in body FRD (x forward, y right, z down); Gazebo's model
 frame is FLU (x forward, y left, z up), so y and z change sign.
 """
-import os, sys
+import math, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from landing import config
 C = config.load(); x, y, z = config.get(C, 'vehicle.cam_xyz')
+W, H, fx = config.get(C, 'camera.width'), config.get(C, 'camera.height'), config.get(C, 'camera.fx')
+hfov = 2 * math.atan(W / 2 / fx)                   # the lab lens, from its measured fx
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'sim', 'x500_mono_cam_down')
 os.makedirs(out, exist_ok=True)
 pose = f"{x:.3f} {-y:.3f} {-z:.3f} 0 1.5707 0"
@@ -35,8 +37,8 @@ open(os.path.join(out, 'model.sdf'), 'w').write(f"""<?xml version="1.0"?>
       <sensor name="imager" type="camera">
         <gz_frame_id>camera_link</gz_frame_id>
         <always_on>1</always_on><update_rate>30</update_rate><visualize>false</visualize>
-        <camera><horizontal_fov>1.74</horizontal_fov>
-          <image><width>1280</width><height>960</height></image>
+        <camera><horizontal_fov>{hfov:.4f}</horizontal_fov>
+          <image><width>{W}</width><height>{H}</height></image>
           <clip><near>0.1</near><far>3000</far></clip></camera>
       </sensor>
     </link>
@@ -50,4 +52,4 @@ open(os.path.join(out, 'model.config'), 'w').write("""<?xml version="1.0"?>
 <model><name>x500_mono_cam_down</name><version>1.0</version><sdf version="1.9">model.sdf</sdf>
 <description>Stock x500 with the stock mono_cam at the lab vehicle's camera position (config.yaml).</description></model>
 """)
-print(f"[vehicle] camera at body FRD ({x:+.3f}, {y:+.3f}, {z:+.3f}) -> {os.path.normpath(out)}/model.sdf")
+print(f"[vehicle] camera at body FRD ({x:+.3f}, {y:+.3f}, {z:+.3f}), {W}x{H}, hfov {math.degrees(hfov):.1f} deg -> {os.path.normpath(out)}/model.sdf")

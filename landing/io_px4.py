@@ -60,6 +60,13 @@ class Px4:
             | _M.POSITION_TARGET_TYPEMASK_VZ_IGNORE | _IGN_ACC | _IGN_YAWRATE,
             0, 0, float(down_m), float(vn), float(ve), 0, 0, 0, 0, float(yaw), 0)
 
+    def send_position_velocity(self, n, e, d, vn, ve, yaw=0.0):
+        """Position with a horizontal velocity feedforward: tracks a moving point without the lag."""
+        self.m.mav.set_position_target_local_ned_send(
+            self._ms(), self.sys, self.comp, _M.MAV_FRAME_LOCAL_NED,
+            _M.POSITION_TARGET_TYPEMASK_VZ_IGNORE | _IGN_ACC | _IGN_YAWRATE,
+            float(n), float(e), float(d), float(vn), float(ve), 0, 0, 0, 0, float(yaw), 0)
+
     def send_position(self, n, e, d, yaw=0.0):
         self.m.mav.set_position_target_local_ned_send(
             self._ms(), self.sys, self.comp, _M.MAV_FRAME_LOCAL_NED,

@@ -5,7 +5,7 @@
     env:   CAM_W, CAM_H (default 1280x720, MJPG); MARKER_SIZE and RANGE in m -> fx = px * range / size
            LOG=file.csv writes one row per frame: t, id, u, v, apparent_px (id -1 when nothing is seen)
 
-With camera_real.fx in config.yaml the run also bins detections by the marker's apparent angular
+With camera.fx in config.yaml the run also bins detections by the marker's apparent angular
 rate between consecutive detections (deg/s), so moving the marker or panning the camera at various
 speeds measures where motion blur ends detection. Lock nothing by hand: the flags are in io_real.py.
 Writes results/cam_check.jpg, the last frame with detections drawn, for a look over scp.
@@ -30,7 +30,7 @@ else:
 if not cap.isOpened():
     sys.exit(f'cannot open {src}')
 try:
-    fx_cfg = config.get(config.load(), 'camera_real.fx')
+    fx_cfg = config.get(config.load(), 'camera.fx')
 except KeyError:
     fx_cfg = None
 log = open(os.environ['LOG'], 'w') if os.environ.get('LOG') else None
@@ -49,7 +49,7 @@ while time.time() - t0 < secs:
     if det or last is None or not last[1]:                # keep the last frame that saw a marker
         last = (frame.copy(), det)                              # OpenCV reuses the frame buffer
     if log:
-        for i, (u, v, s) in (det.items() or {-1: (0.0, 0.0, 0.0)}.items()):
+        for i, (u, v, s, *_) in (det.items() or {-1: (0.0, 0.0, 0.0, 0.0, 0.0)}.items()):
             log.write(f'{t - t0:.3f},{i},{u:.1f},{v:.1f},{s:.1f}\n')
 el = time.time() - t0
 if log:
@@ -68,12 +68,12 @@ if not seen:
     print('no markers detected')
 if seen and fx_cfg:
     # detections binned by apparent angular rate since the previous detection; the frames
-    # missed in between count against that rate (camera_real.fx from config.yaml)
+    # missed in between count against that rate (camera.fx from config.yaml)
     mid = max(seen, key=lambda i: len(seen[i])); edges = [0, 2, 5, 10, 20, 40, 80]
     hits, tot = [0] * len(edges), [0] * len(edges); prev, missed = None, 0
     for t, det in frames:
         if mid in det:
-            u, v, _ = det[mid]
+            u, v = det[mid][:2]
             if prev is not None and t > prev[0]:
                 rate = math.degrees(math.hypot(u - prev[1], v - prev[2]) / fx_cfg / (t - prev[0]))
                 b = bisect.bisect_right(edges, rate) - 1; tot[b] += 1 + missed; hits[b] += 1
@@ -83,7 +83,7 @@ if seen and fx_cfg:
     print(f'id {mid} by apparent angular rate (fx {fx_cfg:.0f}):  '
           + '  '.join(f'{lo}-{hi} deg/s {h}/{t}' for lo, hi, h, t in zip(edges, edges[1:] + ['+'], hits, tot) if t))
 frame, det = last
-for i, (u, v, s) in det.items():
+for i, (u, v, s, *_) in det.items():
     c = (int(w / 2 + u), int(h / 2 + v))
     cv2.circle(frame, c, int(s / 2), (0, 255, 0), 2)
     cv2.putText(frame, str(i), c, cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)

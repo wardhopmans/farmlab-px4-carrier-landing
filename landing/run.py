@@ -2,7 +2,7 @@
 
 Phases
   connect   MAVLink heartbeat, first position and attitude, first camera frame
-  transit   position setpoint above the marker, until vision has it and we are close
+  transit   position setpoint on the carrier's beacon fix, until a marker decodes within switch_dist
   check     frame self-check against ground truth; ABORTS on a sign disagreement
   track     carrier starts; loop closed at hover altitude for track_s
   descend   fixed rate; loop closed above cutoff, feedforward only below
@@ -15,12 +15,12 @@ path is proven, so the proven order is kept.
 import csv, json, math, os, sys, time
 import numpy as np
 
-from . import config, control, geometry, vision
+from . import config, control, estimate, geometry, vision
 from .io_gz import Gz, enu_to_ned, yaw_enu_to_ned
 from .io_px4 import Px4
 
 
-def main(out, yaw_rate=None, start_error=None, law=None):
+def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     C = config.load(); g = lambda d: config.get(C, d)
     fx, cx, cy = g('camera.fx'), g('camera.cx'), g('camera.cy')
     # markers on v1's principle: the one AT the aim point is terminal and preferred;
@@ -38,9 +38,13 @@ def main(out, yaw_rate=None, start_error=None, law=None):
     do_check = os.environ.get('CHECK', '1') != '0'      # CHECK=0: no ground truth touches the mission
     print(f'[run] law {law}  k {k}  ti {g("control.ti")}  td {g("control.td")}  tau_ff {tau_ff}  mission {mission}')
     v_fwd = g('carrier.speed'); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
-    start_enu = g('carrier.start_enu')
-    start_err = start_error if start_error is not None else g('cooperative.start_error_ned')
-    acq_timeout = g('cooperative.acquire_timeout_s')
+    beacon = (beacon_sigma if beacon_sigma is not None else float(os.environ.get('BEACON_SIGMA_M', g('beacon.sigma_m'))),
+              float(os.environ.get('BEACON_RATE_HZ', g('beacon.rate_hz'))),
+              float(os.environ.get('BEACON_LATENCY_S', g('beacon.latency_s'))))
+    switch_dist, switch_px, acq_timeout = g('beacon.switch_dist_m'), g('beacon.switch_px'), g('beacon.acquire_timeout_s')
+    cluster = (float(np.mean([m['x'] for m in markers.values()])), float(np.mean([m['y'] for m in markers.values()])))  # where the markers sit, carrier frame
+    est = estimate.Carrier(g('estimate.tau_v'), g('estimate.hold_s')); fixv = estimate.Fix(1.0)
+    print(f'[run] beacon: sigma {beacon[0]} m, {beacon[1]} Hz, latency {beacon[2]} s; camera takes over within {switch_dist} m of the fix')
     dt = 1.0 / g('sim.rate_hz')
     drone_name, carrier_name = g('sim.drone_model'), g('sim.carrier_model')
 
@@ -55,14 +59,13 @@ def main(out, yaw_rate=None, start_error=None, law=None):
     wr.writerow(['t', 't_sim', 'n_frames', 'phase', 'marker', 'u_px', 'v_px', 'size_px', 'vis_age', 'det_t',
                  'e_n', 'e_e', 'e_d', 'vc_n', 'vc_e', 'u_n', 'u_e', 'u_d',
                  'alt', 'yaw', 'gt_dn', 'gt_de', 'gt_dd', 'gt_dyaw',
-                 'gt_cn', 'gt_ce', 'gt_cd', 'gt_cyaw', 'loop_closed', 'ekf_vn', 'ekf_ve'])
+                 'gt_cn', 'gt_ce', 'gt_cd', 'gt_cyaw', 'loop_closed', 'ekf_vn', 'ekf_ve',
+                 'est_yaw', 'est_age', 'fix_n', 'fix_e'])
 
-    # Cooperative channel: the carrier reports its heading (a carrier has a compass;
-    # the previous stack read it from the rover's odometry) and its commanded speed,
-    # which a kinematic carrier achieves exactly. Nothing else about the carrier
-    # reaches the law. Dead-reckoning the heading from the commanded yaw rate was
-    # tried first and ran 25 % fast: it integrated per wall-clock tick against a
-    # simulation at RTF 0.73.
+    # What the vehicle knows about the carrier: its beacon fix - position only, sampled,
+    # late and noisy - which guides the approach, and what the camera sees. Velocity
+    # and heading are ESTIMATED from the markers (estimate.py, marker_heading_ned).
+    # Nothing else is received; the carrier's odometry is not even subscribed.
     phase, t0, t_phase = 'connect', time.time(), time.time()
     last_vis, last_vis_t, used = None, -1.0, -1
     contact = None; last_frame_t = -1.0
@@ -82,32 +85,38 @@ def main(out, yaw_rate=None, start_error=None, law=None):
         if px4.pos is None or px4.q is None:
             continue
         pos = np.array(px4.pos); q = px4.q; alt = -pos[2]
-        od = gz.odom_ned()                              # the cooperative channel
+        t_sim = gz.sim_time()
+        fix = gz.beacon_fix_ned(*beacon)                # the carrier's position: all it sends
+        od = est.state(t_sim)                           # velocity and heading, estimated from the markers
         # heading: hold the current one while engaging offboard, then the carrier's,
         # so the skids lie along the panel instead of across it
         yaw_cmd = geometry.yaw_of(q) if (phase == 'connect' or od is None) else od[2]
 
         # ---------------- vision: detected in the frame thread; age is in SIM time
         det, det_t = gz.latest_detection()
-        if det is not None and det_t != last_vis_t:
+        new_det = det is not None and det_t != last_vis_t
+        if new_det:
             last_vis, last_vis_t = det, det_t
-        t_sim = gz.sim_time()
         dts = (t_sim - t_sim_prev) if (t_sim_prev is not None and 0 < t_sim - t_sim_prev < 1) else dt
         t_sim_prev = t_sim
         vis_age = (t_sim - last_vis_t) if last_vis is not None else 99.0
         fresh = last_vis is not None and vis_age <= max_age
         gd = truth(drone_name); gc = truth(carrier_name)
-        e, used = None, -1
-        if fresh and od is not None:
-            used = next((i for i in order if i in last_vis), -1)
+        e, used, psi = None, -1, float('nan')
+        if fresh:
+            # the aim marker first, then the others - but a marker near its decode floor yields to a
+            # bigger one; a marginal decode is taken only when nothing better is in view
+            used = next((i for i in order if i in last_vis and last_vis[i][2] >= switch_px),
+                        next((i for i in order if i in last_vis), -1))
             if used >= 0:
-                mk = markers[used]
-                e = geometry.marker_offset_ned(*last_vis[used], q, fx, mk['size'], cam_xyz)
+                mk = markers[used]; u_px, v_px, s_px, up_u, up_v = last_vis[used]
+                psi = geometry.marker_heading_ned(u_px, v_px, up_u, up_v, q, fx)    # the deck's heading, from the marker
+                e = geometry.marker_offset_ned(u_px, v_px, s_px, q, fx, mk['size'], cam_xyz)
                 # lever arm from this marker to the aim point, carrier frame -> NED
-                lever = geometry.carrier_to_ned(mk['x'] - aim[0], mk['y'] - aim[1], od[2])
+                lever = geometry.carrier_to_ned(mk['x'] - aim[0], mk['y'] - aim[1], psi)
                 e = e - np.array([lever[0], lever[1], 0.0])
-            else:
-                e = None
+                if new_det and px4.vel is not None:
+                    od = est.update(last_vis_t, e[:2], px4.vel, psi, used)
         vc = np.array([od[0], od[1]]) if (od is not None and phase in ('track', 'descend', 'done')) \
             else np.zeros(2)
         ac = control.centripetal_ned(od[0], od[1], od[3]) if od is not None else None
@@ -135,20 +144,24 @@ def main(out, yaw_rate=None, start_error=None, law=None):
                 px4.land(); fh.close(); print('[run] velstep complete'); return 0
 
         elif phase == 'transit':
-            # The carrier is already moving. Fly to where it REPORTS its aim point is;
-            # the moment a marker is seen, the vehicle is acquired and vision takes over.
+            # The carrier is already moving. Fly to its beacon fix; once a marker decodes
+            # within switch_dist of the fix, the camera takes over and the fix is not used again.
             gz.drive(v_fwd, w)
-            rep = gz.carrier_reported_ned(start_enu, start_err)
-            if rep is not None and od is not None:
-                tgt = np.array(rep) + geometry.carrier_to_ned(aim[0], aim[1], od[2])
-                px4.send_position(tgt[0], tgt[1], -g('descent.hover_alt'), yaw_cmd)
-            if e is not None:
+            if fix is not None:
+                vf = fixv.update(gz.fix[0], fix[0], fix[1])          # the fix's own motion, differenced on board
+                lead = np.zeros(2)
+                if np.hypot(vf[0], vf[1]) > 0.2:                     # moving: its course gives the heading, so aim
+                    yaw_cmd = math.atan2(vf[1], vf[0])                # at the marker cluster, not the beacon, aligned
+                    lead = geometry.carrier_to_ned(cluster[0], cluster[1], yaw_cmd)
+                px4.send_position_velocity(fix[0] + lead[0], fix[1] + lead[1], -g('descent.hover_alt'), vf[0], vf[1], yaw_cmd)
+            d_fix = float(np.hypot(pos[0] - fix[0], pos[1] - fix[1])) if fix is not None else float('inf')
+            if e is not None and last_vis[used][2] >= switch_px and (switch_dist <= 0 or d_fix < switch_dist):
                 dist = float(np.linalg.norm((gc[0] - gd[0])[:2])) if (gc and gd) else float('nan')
-                rep_err = float(np.linalg.norm(np.array(rep) - gc[0][:2])) if (rep and gc) else float('nan')
+                fix_err = float(np.linalg.norm(np.array(fix) - gc[0][:2])) if (fix is not None and gc) else float('nan')
                 acquired = {'t_acquire_s': time.time() - t_phase, 'range_at_acquire_m': dist,
-                            'reported_position_error_m': rep_err, 'marker': used}
+                            'fix_error_m': fix_err, 'marker': used}
                 print(f'[run] ACQUIRED marker {used} after {acquired["t_acquire_s"]:.1f} s, '
-                      f'{dist:.2f} m from the carrier; reported position was {rep_err:.2f} m off')
+                      f'{dist:.2f} m from the carrier, {d_fix:.2f} m from its fix (fix {fix_err:.2f} m off)')
                 phase, t_phase = ('check' if do_check else 'track'), time.time(); check_buf = []
                 if not do_check:
                     print(f'[run] tracking (frame check skipped); carrier {v_fwd} m/s, yaw rate {w} rad/s')
@@ -234,7 +247,7 @@ def main(out, yaw_rate=None, start_error=None, law=None):
                 print('[run] complete'); return 0
 
         # ---------------- log
-        lv = last_vis[used] if (last_vis and used in last_vis) else (float('nan'),) * 3
+        lv = last_vis[used][:3] if (last_vis and used in last_vis) else (float('nan'),) * 3
         en = e if e is not None else (float('nan'),) * 3
         row = [f'{t:.3f}', f'{t_sim:.3f}', gz.n_frames, phase, used, f'{lv[0]:.1f}', f'{lv[1]:.1f}',
                f'{lv[2]:.1f}', f'{vis_age:.3f}', f'{last_vis_t:.3f}',
@@ -244,6 +257,7 @@ def main(out, yaw_rate=None, start_error=None, law=None):
             row += ([*(f'{x:.4f}' for x in gt[0]), f'{gt[1]:.4f}'] if gt else ['nan'] * 4)
         row.append(int(closed))
         row += [f'{px4.vel[0]:.3f}', f'{px4.vel[1]:.3f}'] if px4.vel else ['nan', 'nan']
+        row += [f'{psi:.4f}', f'{est.age(t_sim):.2f}', *([f'{fix[0]:.3f}', f'{fix[1]:.3f}'] if fix else ['nan', 'nan'])]
         wr.writerow(row)
         if time.time() - t0 > 400:
             print('[run] wall-clock guard'); px4.land(); fh.close(); return 2
@@ -279,7 +293,7 @@ def _rpy(q):
 if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else 'results/run.csv'
     yr = float(sys.argv[2]) if len(sys.argv) > 2 else None
-    se = [float(v) for v in sys.argv[3].split(',')] if len(sys.argv) > 3 and sys.argv[3] != '-' else None   # "north,east"
-    lw = sys.argv[4] if len(sys.argv) > 4 else None                                   # p | pi | pid
-    rc = main(out, yr, se, lw)
+    sg = float(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3] != '-' else None   # beacon sigma, m
+    lw = sys.argv[4] if len(sys.argv) > 4 else None                                 # p | pi | pid
+    rc = main(out, yr, sg, lw)
     sys.stdout.flush(); os._exit(rc or 0)

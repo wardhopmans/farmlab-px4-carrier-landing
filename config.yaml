@@ -22,18 +22,24 @@ control:
   max_v: 2.0            # CHOSEN    horizontal command clamp, m/s
   vision_max_age: 0.5   # CHOSEN    a detection older than this is not a measurement, s
 
-cooperative:            # what the carrier REPORTS; nothing else about it reaches the vehicle
-  # Position = known start fix + its own odometry, which drifts with wheel slip.
-  # start_error_ned adds a fixed error to the start fix to emulate a GNSS-class
-  # uncertainty; [0, 0] is odometry alone. Acquisition is measured either way.
-  start_error_ned: [0.0, 0.0]   # CHOSEN  metres (north, east)
-  acquire_timeout_s: 60.0       # CHOSEN  no marker seen by then -> recorded as a miss
-  # Degradation knobs for the sensitivity test, as environment variables so a batch
-  # can sweep them: COOP_SPEED_SCALE (1.0), COOP_HEADING_BIAS_DEG (0), COOP_VEL_NOISE
-  # (m/s, 0), COOP_LATENCY_S (0). Nominal is exact odometry.
+beacon:                 # what the carrier SENDS: its position, nothing else. GNSS outdoors, Marvelmind in the lab.
+  sigma_m: 0.02         # CHOSEN    1-sigma per axis; marvelmind 0.02, GNSS 1.5 (0.02 with RTK). Env: BEACON_SIGMA_M
+  rate_hz: 8.0          # CHOSEN    marvelmind ~8, GNSS 5.                                        Env: BEACON_RATE_HZ
+  latency_s: 0.1        # CHOSEN                                                                   Env: BEACON_LATENCY_S
+  switch_dist_m: 1.5    # DESIGN    the camera takes over once a marker decodes within this distance of the fix; 0 = on first decode
+  switch_px: 27         # DESIGN    px; a marker must be 1.5 x the decode floor to take over, and is preferred over smaller ones
+  acquire_timeout_s: 60.0   # CHOSEN  no marker seen by then -> recorded as a miss
+  # The vehicle never receives the carrier's velocity or heading: both are estimated
+  # from the markers (estimate.py, geometry.marker_heading_ned). The fix is a sensor
+  # model on the carrier's true pose - sampled, late, noisy - and is used for the
+  # approach only.
+
+estimate:               # carrier velocity from the pixel error: v_c = v_drone + de/dt
+  tau_v: 0.3            # CHOSEN    s, first-order filter on the error rate and the heading
+  hold_s: 0.5           # CHOSEN    s, longest gap a rate is differenced across
 
 descent:
-  hover_alt: 2.5        # CHOSEN    m; the 150 mm marker is 32 px here, floor is ~18
+  hover_alt: 2.5        # CHOSEN    m; the 150 mm marker is 56 px here, the 50 mm one 19 (floor ~18)
   track_s: 15.0         # CHOSEN    settle at hover before descending, s
   rate: 0.25            # CHOSEN    m/s
   cutoff_alt: 0.45      # MEASURED  lowest altitude the marker still decodes; below it the loop is open
@@ -43,18 +49,10 @@ carrier:                # stock r1_rover diff-drive: cmd on /r1/cmd_vel, odometr
   speed: 0.75           # CHOSEN    m/s body-forward
   yaw_rate: 0.0         # CHOSEN    rad/s; 0.15 for the turning case
 
-camera:                 # MEASURED  from the live camera_info of mono_cam, 1280x960, hfov 1.74 rad
-  fx: 539.936
-  cx: 640.0
-  cy: 480.0
-  width: 1280
-  height: 960
-
-camera_real:            # MEASURED  2026-10-06, the lab Logitech on the Pi 4, 1280x720 MJPG; fx from the 50 mm marker
-  fx: 933.0             #           at 1.00 m (932) and 0.50 m (934); cx, cy = image centre; 69 x 42 deg field of view
-                        #           decode floor, auto exposure: the 50 mm marker 151/151 at 2.0 m (22.7 px), 139/143 at 2.5 m (17.7 px)
-  cx: 640.0
-  cy: 360.0
+camera:                 # MEASURED  2026-10-06: the lab Logitech C920 on the Pi 4, 1280x720 MJPG; fx from the 50 mm
+  fx: 933.0             #           marker at 1.00 m (932) and 0.50 m (934); cx, cy = image centre; 69 x 42 deg field of view.
+  cx: 640.0             #           The simulated camera is generated from these numbers, so the sim flies the lab lens.
+  cy: 360.0             #           Decode floor, auto exposure: 50 mm marker 151/151 at 2.0 m (22.7 px), 139/143 at 2.5 m (17.7 px)
   width: 1280
   height: 720
 

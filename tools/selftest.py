@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Everything that can be checked without a simulator. Run before the first flight."""
-import os, sys
+import math, os, sys
 import numpy as np, cv2
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-from landing import config, control, geometry, vision
+from landing import config, control, estimate, geometry, vision
 
 C = config.load(); g = lambda d: config.get(C, d)
 fx, cx, cy = g('camera.fx'), g('camera.cx'), g('camera.cy')
@@ -58,5 +58,24 @@ check('k on the identified plant: overshoot < 30 %', over < 30, f'{over:.1f} %')
 u = control.law([1.0, 0.0], [0.75, 0.0], 0.9351)
 check('law: u = v_c + k e', abs(u[0] - 1.6851) < 1e-6 and u[1] == 0.0, f'u={u}')
 check('law: clamp', np.linalg.norm(control.law([10, 0], [0, 0], 1.0, max_v=2.0)) <= 2.0 + 1e-9)
+
+
+# marker orientation -> deck heading: upright marker points image-up = forward = north at yaw 0;
+# rotated 90 deg clockwise its top edge points image-right = east. A 10 deg roll must not move it.
+qr10 = (math.cos(0.0873), math.sin(0.0873), 0.0, 0.0)
+for name, img, qq, want in (('upright', sheet, q0, 0.0), ('rotated 90 cw', cv2.rotate(sheet, cv2.ROTATE_90_CLOCKWISE), q0, 90.0),
+                            ('upright, 10 deg roll', sheet, qr10, 0.0)):
+    canvas = np.full((720, 1280), 255, np.uint8)
+    sm = cv2.resize(img, (80, 80), interpolation=cv2.INTER_AREA); canvas[320:400, 600:680] = sm
+    d = vision.detect_all(canvas, cx, cy).get(7)
+    psi = math.degrees(geometry.marker_heading_ned(d[0], d[1], d[3], d[4], qq, fx)) if d else float('nan')
+    check(f'marker heading, {name}', d is not None and abs(psi - want) < 1.5, f'{psi:+.1f} deg')
+
+# estimator: carrier at 0.75 m/s north, drone at 0.50 -> the error grows at 0.25 m/s -> v_c = 0.75
+est = estimate.Carrier(0.3, 0.5)
+for kk in range(60):
+    st = est.update(kk * 0.05, (0.25 * kk * 0.05, 0.0), (0.5, 0.0, 0.0), 0.3, 7)
+check('estimator: v_c = v_drone + de/dt', abs(st[0] - 0.75) < 0.01 and abs(st[1]) < 1e-9, f'v_n={st[0]:.3f}')
+check('estimator: heading passes through', abs(st[2] - 0.3) < 1e-9, f'{st[2]:.3f}')
 
 print('\nALL OK' if ok else '\nFAILURES above'); sys.exit(0 if ok else 1)

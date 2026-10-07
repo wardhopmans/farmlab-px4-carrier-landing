@@ -1,7 +1,7 @@
-"""Gazebo transport, directly: cameras, ground truth, the carrier's odometry and command.
+"""Gazebo transport, directly: cameras, ground truth, the carrier's beacon fix and drive command.
 
 No ROS bridge. Ground truth is for SCORING and the pre-flight frame check only; the
-law sees the camera and the carrier's odometry, nothing else.
+law sees the camera and a beacon fix of the carrier's POSITION, nothing else.
 
 Recording (off by default): REC_DIR=<dir> saves every camera at REC_FPS frames per
 SIMULATION second, encoded on a worker thread behind a bounded queue, so a slow
@@ -13,19 +13,10 @@ import numpy as np
 import cv2
 from gz.transport13 import Node
 from gz.msgs10.image_pb2 import Image
-from gz.msgs10.odometry_pb2 import Odometry
 from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.msgs10.twist_pb2 import Twist
 
 _REC = os.environ.get('REC_DIR')
-# Cooperative-channel degradation, for testing how much of the landing accuracy
-# rests on the carrier's report. Nominal is exact odometry; a GNSS+compass on a
-# car is roughly: speed within 5-10 %, heading within 5 deg, 0.1-0.2 m/s of
-# velocity noise, a few hundred ms of latency.
-_SPEED_SCALE = float(os.environ.get('COOP_SPEED_SCALE', '1.0'))
-_HEADING_BIAS = math.radians(float(os.environ.get('COOP_HEADING_BIAS_DEG', '0.0')))
-_VEL_NOISE = float(os.environ.get('COOP_VEL_NOISE', '0.0'))        # m/s, 1 sigma per axis
-_LATENCY = float(os.environ.get('COOP_LATENCY_S', '0.0'))
 _REC_FPS = float(os.environ.get('REC_FPS', '10'))
 
 
@@ -40,8 +31,7 @@ class Gz:
         self.on_frame = on_frame                        # (gray, stamp) -> detections or None
         self.det, self.det_t, self.n_frames = None, -1.0, 0
         self.gt, self.hist, self.t_sim = {}, {}, 0.0    # ENU poses, with history for truth_at
-        self.od = None                                  # (t, v_fwd, w, yaw_enu) from /r1/odom
-        self.od_hist = deque(maxlen=200)                # for the latency knob
+        self.fix = None                                 # (t, n, e): the carrier's last beacon fix
         self.rng = np.random.default_rng(0)
         self.drone, self.carrier = drone_model, carrier_model
         cams = {'cam': f'/world/{world}/model/{drone_model}/link/camera_link/sensor/imager/image',
@@ -55,7 +45,6 @@ class Gz:
         self.node.subscribe(Image, cams['cam'], lambda m: self._on_image(m, 'cam', True))
         self.node.subscribe(Image, cams['chase'], lambda m: self._on_image(m, 'chase', False))
         self.node.subscribe(Pose_V, f'/world/{world}/dynamic_pose/info', self._on_pose)
-        self.node.subscribe(Odometry, '/r1/odom', self._on_odom)
         self.cmd = self.node.advertise('/r1/cmd_vel', Twist)
 
     # ---------------------------------------------------------------- cameras
@@ -85,8 +74,8 @@ class Gz:
             key, stamp, rgb, det = self.rec.get()
             img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
             if key == 'cam' and det:
-                for i, (u, v, s) in det.items():
-                    cv2.circle(img, (int(640 + u), int(480 + v)), int(s / 2), (0, 0, 255), 2)
+                for i, (u, v, s, *_) in det.items():
+                    cv2.circle(img, (int(img.shape[1] / 2 + u), int(img.shape[0] / 2 + v)), int(s / 2), (0, 0, 255), 2)
             cv2.imwrite(os.path.join(_REC, key, f'{stamp:09.3f}.png'), img)
 
     def latest_detection(self):
@@ -121,41 +110,19 @@ class Gz:
             return self.t_sim
 
     # ---------------------------------------------------------------- carrier
-    def _on_odom(self, m):
-        """/r1/odom twist is in the rover's BODY frame (REP 105 child frame); yaw is in
-        the odom frame, which coincides with world ENU because the rover spawns at
-        yaw 0. The odometry integrates the commanded rate while the wheels slip:
-        +3.7 deg in 8 s at 0.15 rad/s, measured by tools/carrier_check.py."""
-        ts = m.header.stamp.sec + m.header.stamp.nsec * 1e-9
-        with self.lock:
-            self.od = (ts, m.twist.linear.x, m.twist.angular.z, _yaw(m.pose.orientation),
-                       m.pose.position.x, m.pose.position.y)
-            self.od_hist.append(self.od)
-
-    def odom_ned(self):
-        """Carrier velocity (north, east) and heading, NED, from its own odometry."""
-        with self.lock:
-            o = self.od
-            if o is not None and _LATENCY > 0:          # serve the report that is _LATENCY old
-                old = [h for h in self.od_hist if h[0] <= o[0] - _LATENCY]
-                o = old[-1] if old else None
-        if o is None:
-            return None
-        yaw_ned = math.pi / 2 - o[3] + _HEADING_BIAS
-        v = o[1] * _SPEED_SCALE
-        n = self.rng.normal(0.0, _VEL_NOISE, 2) if _VEL_NOISE > 0 else (0.0, 0.0)
-        return (v * math.cos(yaw_ned) + n[0], v * math.sin(yaw_ned) + n[1], yaw_ned, -o[2])
-
-    def carrier_reported_ned(self, start_enu, start_error_ned=(0.0, 0.0)):
-        """Where the carrier SAYS it is: known start fix + odometry, NED. The odom
-        frame is the rover's spawn frame, which is world ENU translated to the start
-        pose, so world ENU = start + odom. Drifts with wheel slip; no ground truth."""
-        with self.lock:
-            o = self.od
-        if o is None:
-            return None
-        e, n = start_enu[0] + o[4], start_enu[1] + o[5]
-        return (n + start_error_ned[0], e + start_error_ned[1])
+    def beacon_fix_ned(self, sigma, rate_hz, latency):
+        """The carrier's position as its beacon reports it, NED: a GNSS / Marvelmind model on
+        the carrier's TRUE pose - sampled at rate_hz, latency old, sigma of noise per axis
+        (seeded). This is the only thing the carrier sends. Velocity and heading are not in
+        it; the vehicle estimates both from the markers."""
+        t = self.sim_time()
+        if self.fix is None or t - self.fix[0] >= 1.0 / rate_hz:
+            p = self.truth_at(self.carrier, t - latency)
+            if p is not None:
+                n, e, _ = enu_to_ned(p[0], p[1], p[2])
+                noise = self.rng.normal(0.0, sigma, 2) if sigma > 0 else (0.0, 0.0)
+                self.fix = (t, n + noise[0], e + noise[1])
+        return None if self.fix is None else self.fix[1:]
 
     def drive(self, v_forward, yaw_rate):
         t = Twist()

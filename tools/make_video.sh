@@ -1,6 +1,7 @@
 #!/bin/bash
 # Assemble the presentation clip in the supervisor's layout:
-#   right, large: the simulation view from the carrier's broadcast camera
+#   right, large: the simulation view from the carrier's broadcast camera, with the
+#                 mission state and the estimated carrier motion at its top right
 #   left, top:    the trajectory panel      left, bottom: the drone camera
 #
 #   usage: make_video.sh <recdir> <out.mp4> [fps]
@@ -10,7 +11,7 @@
 set -eu
 REC=${1:?recdir}; OUT=${2:?out.mp4}; FPS=${3:-10}
 TMP=$(mktemp -d)
-for s in chase traj cam banner; do
+for s in chase traj cam banner state; do
   n=$(ls "$REC/$s"/*.png 2>/dev/null | wc -l); [ "$n" -gt 5 ] || { echo "missing stream $s"; exit 1; }
   # concat demuxer with per-frame durations from the simulation stamps
   python3 - "$REC/$s" "$TMP/$s.txt" <<'PY'
@@ -27,8 +28,10 @@ PY
 done
 # layout: left column of two 480x356 panels with a 4 px black rule between them and a
 # 4 px black rule before the 1280x720 simulation view -> 1764x720
-nice -n 19 ffmpeg -y -loglevel error -threads 1 -i "$TMP/chase.mp4" -i "$TMP/traj.mp4" -i "$TMP/cam.mp4" -i "$TMP/banner.mp4" -filter_complex "
-  [0:v]scale=1280:720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Simulation View':fontcolor=white:fontsize=22:box=1:boxcolor=black@0.55:boxborderw=6:x=10:y=8,pad=1284:720:4:0:black[r];
+nice -n 19 ffmpeg -y -loglevel error -threads 1 -i "$TMP/chase.mp4" -i "$TMP/traj.mp4" -i "$TMP/cam.mp4" -i "$TMP/banner.mp4" -i "$TMP/state.mp4" -filter_complex "
+  [0:v]scale=1280:720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Simulation View':fontcolor=white:fontsize=22:box=1:boxcolor=black@0.55:boxborderw=6:x=10:y=8[r0];
+  [r0][4:v]overlay=x=main_w-overlay_w-10:y=8:shortest=1[r1];
+  [r1]pad=1284:720:4:0:black[r];
   [1:v]scale=480:356,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Trajectory':fontcolor=white:fontsize=22:box=1:boxcolor=black@0.55:boxborderw=6:x=10:y=8,pad=480:360:0:0:black[tl];
   [2:v]scale=480:356,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Drone Camera View':fontcolor=white:fontsize=22:box=1:boxcolor=black@0.55:boxborderw=6:x=10:y=8,pad=480:360:0:4:black[bl];
   [tl][bl]vstack=inputs=2[l];

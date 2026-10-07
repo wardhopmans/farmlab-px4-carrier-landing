@@ -1,10 +1,13 @@
-"""ArUco detection: image -> {id: (u, v, apparent_px)} for every marker in view.
+"""ArUco detection: image -> {id: (u, v, apparent_px, up_u, up_v)} for every marker in view.
 
 Runs on OpenCV 4.6 (PC-B) and on the 4.7+ ArucoDetector API, whichever the Pi ships;
 no external detector package and no rectification - the simulated camera has zero
 distortion, measured. Apparent size is the mean of the four side lengths, which is
-what the range estimate uses. Sub-pixel corner refinement: the adaptive threshold
-grows the black square by about a pixel per edge, 3 % at 32 px.
+what the range estimate uses. (up_u, up_v) is the marker's own orientation in the
+image: the vector from its bottom edge to its top edge in pixels, which carries the
+carrier's heading because the marker is taped with its top edge pointing forward.
+Sub-pixel corner refinement: the adaptive threshold grows the black square by about
+a pixel per edge, 3 % at 32 px.
 """
 import cv2
 import numpy as np
@@ -28,10 +31,11 @@ def detect_all(gray, cx, cy):
     if ids is None:
         return out
     for c, i in zip(corners, ids.flatten()):
-        pts = c.reshape(4, 2)
+        pts = c.reshape(4, 2)                                 # clockwise from the marker's top-left corner
         centre = pts.mean(axis=0)
         sides = np.linalg.norm(np.roll(pts, -1, axis=0) - pts, axis=1)
-        out[int(i)] = (float(centre[0] - cx), float(centre[1] - cy), float(sides.mean()))
+        up = (pts[0] + pts[1]) / 2 - (pts[3] + pts[2]) / 2     # bottom-edge midpoint -> top-edge midpoint
+        out[int(i)] = (float(centre[0] - cx), float(centre[1] - cy), float(sides.mean()), float(up[0]), float(up[1]))
     return out
 
 

@@ -77,3 +77,18 @@ def to_carrier_frame(p_ned, carrier_pos_ned, carrier_yaw):
     along = c*d[0] - s*d[1]
     east_rot = s*d[0] + c*d[1]
     return float(along), float(-east_rot)              # NED yaw is clockwise; left = -rotated east
+
+
+def marker_heading_ned(u, v, up_u, up_v, q, fx):
+    """Heading (NED yaw) of a deck marker's top edge, from its pixel up-vector through the attitude.
+
+    Both edge midpoints lie on the deck plane, so each ray is scaled to the same depth
+    below the camera and the horizontal difference is the marker's direction on the deck,
+    exact for any tilt. The marker is taped with its top edge pointing along the carrier,
+    so this IS the carrier's heading - measured by the camera, nothing received.
+    """
+    R = quat_to_R(q)
+    top = R @ ray_body(u + up_u / 2, v + up_v / 2, fx)
+    bot = R @ ray_body(u - up_u / 2, v - up_v / 2, fx)
+    d = top / top[2] - bot / bot[2]                    # same depth (down = 1): a direction on the deck
+    return float(np.arctan2(d[1], d[0]))
