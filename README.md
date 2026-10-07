@@ -6,8 +6,9 @@ one marker, one measurement, one control law, one script.
     u = v_c + k·e
 
 `e` is the vector from the vehicle to the marker, measured by a downward camera; `v_c` is the
-carrier's velocity over the cooperative channel; `k` is set for a 50° phase margin against the
-identified airframe. The law lives in `landing/control.py` and is 20 lines. Everything else is
+carrier's velocity, estimated on board from how the marker moves in the image - the carrier
+sends nothing but a position fix, and that only guides the approach; `k` is set for a 50° phase
+margin against the identified airframe. The law lives in `landing/control.py` and is 20 lines. Everything else is
 plumbing, and there is deliberately little of it.
 
 ## Stack
@@ -16,9 +17,9 @@ Three processes, no ROS:
 
 | process | role |
 |---|---|
-| Gazebo Harmonic | `sim/world.sdf`: ground, a stock `r1_rover` driven kinematically, one ArUco marker on a flat deck |
-| PX4 SITL | stock `gz_x500_mono_cam_down`; attaches to the running world by itself |
-| `landing/run.py` | reads the camera and ground truth over gz transport, drives the carrier over gz transport, flies the vehicle over MAVLink with pymavlink |
+| Gazebo Harmonic | `sim/world.sdf`: ground, a stock `r1_rover` driving itself, three ArUco markers on the twizy_rear_v1 deck |
+| PX4 SITL | stock x500 with a camera generated from the lab lens's measured intrinsics (`tools/gen_vehicle.py`); attaches to the running world by itself |
+| `landing/run.py` | reads the camera over gz transport, receives a simulated beacon fix of the carrier's position (and ground truth, for scoring only), drives the carrier, flies the vehicle over MAVLink with pymavlink |
 
 Ground truth is read for scoring and a pre-flight frame check only. It never enters the law.
 
@@ -27,6 +28,7 @@ Ground truth is read for scoring and a pre-flight frame check only. It never ent
     tools/selftest.py                      # geometry, detector, law - no simulator needed
     ./run.sh results/straight/r01.csv      # one landing, straight carrier
     ./run.sh results/turning/r01.csv 0.15  # turning at 0.15 rad/s
+    BEACON_SIGMA_M=1.5 ./run.sh results/gnss/r01.csv   # a GNSS-grade fix instead of Marvelmind-grade
     tools/score.py results/straight
 
 Requirements: Gazebo Harmonic, a built PX4 v1.17 SITL at `~/PX4-Autopilot`, Python with
@@ -90,7 +92,7 @@ them on the vehicle and the geometry's lever arm follows.
 | e25 / e35 | 2.5 m start-fix error: acquired at 3.5 m. 3.5 m error: **recorded miss**, never seen in 60 s - the 100° camera's footprint at 2.5 m is ±3 m |
 | s06 | 39 mm | **three markers** on v1's structure: 50 mm at the aim (fits among the bars), 150 mm bridge where v1 had tag 11, 300 mm for acquisition. Handover measured: the 50 mm takes over at ~2.0 m. Camera as an explicit link on the lower plate, verified in a zero-gravity test from its own frame |
 
-## Feedback comparison
+## Feedback comparison (reported-velocity model, 2026-10-02)
 
 Plant re-identified on this stack with a velocity step (`MISSION=velstep`): ωₙ 4.0 rad/s,
 ζ 1.15, 200 ms dead time (the previous repo's DDS path gave 3.0 / 0.85 / 211 ms). The
@@ -148,7 +150,52 @@ checks disabled, not to this code.
 verdicts drawn on) at `REC_FPS` per simulated second - the diagnostic that found the
 material fault, and the input to the presentation clip. Off by default.
 
-## What the vehicle knows about the carrier, and what it costs when that is wrong
+## Position fix only: velocity and heading estimated from the markers (2026-10-07)
+
+The campaign above assumed the carrier reports its velocity and heading. It will not. What
+the real carrier provides is a **position fix** - Marvelmind in the lab, GNSS outdoors - and
+the decision taken with the supervisors is that everything else is estimated on board from
+the markers. The stack now implements exactly that, and the simulation flies the lab camera
+(Logitech C920, fx 933 at 1280×720, 69° × 42°, measured 2026-10-06):
+
+| received from the carrier | used for | where |
+|---|---|---|
+| a position fix: sampled at `beacon.rate_hz`, `latency_s` old, `sigma_m` of noise | the approach, until a marker ≥ `switch_px` decodes within `switch_dist_m` of the fix; never again after that | `io_gz.beacon_fix_ned`, `run.py` |
+| nothing else | velocity `v_c = v_drone + de/dt` from the pixel error; heading from the marker's own orientation in the image, through the attitude | `estimate.py`, `geometry.marker_heading_ned` |
+
+The approach differences the fix stream on board and flies position-plus-velocity at the
+marker cluster along the fix's course - a position setpoint alone trails a moving carrier by
+a metre, which the lab lens's 42° axis does not forgive. A marker near its decode floor never
+takes over or is preferred (`switch_px`, 1.5× the floor).
+
+**Campaign, 2026-10-07**: same six cells, ten flights each, `CHECK=0`, Marvelmind-grade fix
+(σ 0.02 m, 8 Hz, 0.1 s), gains unchanged. Centre to aim point at first skid contact;
+in brackets the reported-velocity campaign for the same cell:
+
+| law | straight | turning 0.15 rad/s | worst of 20 | skids in rectangle |
+|---|---|---|---|---|
+| P + estimated feedforward | 10.1 mm, MAD 4.3 (9.9) | 58.0 mm, MAD 3.8 (33.4) | 67 mm | 20/20 |
+| PI + estimated feedforward | 15.2 mm, MAD 7.5 (15.1) | 26.2 mm, MAD 5.9 (14.8) | 50 mm | 20/20 |
+| PID + estimated feedforward | **6.7 mm, MAD 1.2** (13.3) | 30.4 mm, MAD 5.8 (23.4) | 41 mm | 20/20 |
+
+60 landings, no misses. Estimated heading within ~1° of truth on the straight carrier and
+~4° in the turn (filter lag); estimated speed within 0.07 / 0.13 m/s median.
+
+Two things the numbers say. On a straight carrier the estimate costs nothing. In a turn the
+residual is a **lag**: the estimate trails the rotating velocity by ~4.6° in direction and the
+heading by ~5°, PX4's yaw tracking adds ~6° more, and P turns the velocity lag into a
+consistent 48 mm outside the turn (MAD 3.8 - a bias, not noise). The integrator removes most
+of it (PI 26 mm) but at a price visible on the straight carrier: writing `v_drone` into the
+feedforward feeds the vehicle's own velocity back into its command, which already gives the
+loop integral-like action at low frequency, so PI is one integrator too many and shows a
+slow mode (max 48-50 mm in both PI cells), while D is the damping this structure lacks -
+hence PID's 6.7 mm. The 52° phase margin was computed for an exogenous feedforward and does
+not describe this loop. The remedies are at the source of the lag - a shorter estimate
+filter or a rate lead, a yaw-rate feedforward to PX4 - or an exogenous feedforward from the
+differenced fix stream with PI, which the information model also allows; which to fly is a
+control decision, not a harness one.
+
+## Sensitivity to a degraded report (reported-velocity model, superseded 2026-10-07)
 
 Below ~2 m the landing runs on the camera and the carrier's reported velocity alone;
 nothing from ground truth (`CHECK=0`). The report carries speed and heading (for the
@@ -188,8 +235,11 @@ default pending a nominal-channel check; it is the recommended setting on hardwa
 ## Then and now
 
 `docs/figures/touchdown/` holds the skid footprints of Gupta's MPC (v0 deck with the
-funnel), the previous repo's P + feedforward (v1 deck, old measurement chain) and this
-stack's PI as separate panels on identical axes, each scored against its own aim point. MPC:
+funnel), the previous repo's P + feedforward (v1 deck, old measurement chain), this stack's
+PI with the carrier's velocity reported (`pi_reported_*`, the ideal-channel bound) and with
+it estimated from the markers (`pi_*`) as separate panels on identical axes, each scored
+against its own aim point. The MPC's prediction ran on a vision-based velocity estimate, so
+`mpc_*` against `pi_*` is the comparison on equal information: 55 / 279 mm against 15 / 26 mm. MPC:
 straight 55 mm with 4 of 10 runs never reaching the deck, turning 279 mm with 6 of 10;
 P + feedforward: 14 / 149 mm; PI here: 15 / 15 mm, both skids inside the capture area in
 20 of 20. Rendered by `tools/compare_then_now.py` in the archived repository.
