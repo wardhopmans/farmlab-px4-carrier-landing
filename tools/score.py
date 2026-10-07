@@ -13,7 +13,10 @@ def mad(a):
     a = np.asarray(a, float); return float(np.median(np.abs(a - np.median(a))))
 
 def inside(rec, hx, hy):
-    return all(abs(x) <= hx and abs(y) <= hy
+    """Both skids within the capture rectangle, which is centred on the AIM point (the skids are
+    recorded in the carrier frame, whose origin is the rover, 0.25 m behind the aim)."""
+    ax, ay = rec['aim_xy']
+    return all(abs(x - ax) <= hx and abs(y - ay) <= hy
                for side in rec['skids'].values() for x, y in side)
 
 def main(d):
