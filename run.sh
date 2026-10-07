@@ -1,8 +1,14 @@
 #!/bin/bash
-# One landing run: Gazebo, PX4 SITL, the loop. No ROS, no agent, no bridges.
+# One landing run: Gazebo, PX4 SITL, the Micro XRCE-DDS agent, the loop.
 #
-#   usage: run.sh <out.csv> [carrier_yaw_rate] [start_fix_error "north,east" | -] [law p|pi|pid]
+#   usage: run.sh <out.csv> [carrier_yaw_rate] [beacon_sigma_m | -] [law p|pi|pid]
 #   MISSION=velstep run.sh out.csv   re-identifies the plant instead of landing
+#   LINK=mavlink run.sh out.csv      fly the MAVLink link instead of ROS 2 (bench fallback)
+#   FIX=ros run.sh out.csv           take the carrier's fix from the /carrier/fix topic (ugv/beacon_node.py)
+#
+# ROS 2 is the lab's communication channel (docs/decisions.md): PX4's DDS client talks
+# to the agent started here, and the loop uses px4_msgs built from the same PX4 version
+# in $ROS_WS. The perception-control loop itself is one process either way.
 #
 # Three processes. PX4 attaches to the already-running Gazebo world by itself (it
 # scans gz topics for /world/*/clock), so nothing is copied into the PX4 tree; the
@@ -11,6 +17,8 @@ set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OUT=$(realpath -m "${1:?out.csv}"); YAWR=${2:-}; SERR=${3:-}; LAW=${4:-}
 PX4=$HOME/PX4-Autopilot; B=$PX4/build/px4_sitl_default/bin
+LINK=${LINK:-ros}; FIX=${FIX:-gz}; ROS_SETUP=${ROS_SETUP:-/opt/ros/jazzy/setup.bash}; ROS_WS=${ROS_WS:-$HOME/MDP/ros_ws}
+export LD_LIBRARY_PATH=$HOME/.local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}   # the agent's libraries
 export GZ_SIM_RESOURCE_PATH=$HERE/sim:$PX4/Tools/simulation/gz/models
 export GZ_IP=127.0.0.1
 mkdir -p "$(dirname "$OUT")"
@@ -23,12 +31,20 @@ python3 "$HERE/tools/gen_carrier.py"
 cleanup () {
   pkill -9 -x px4 2>/dev/null
   for p in $(pgrep -f 'gz si[m]'); do kill -9 "$p" 2>/dev/null; done
+  pkill -9 -f 'MicroXRCEAgen[t]' 2>/dev/null
+  pkill -9 -f 'ugv.beacon_nod[e]' 2>/dev/null
   sleep 1
 }
 cleanup
+if [ "$LINK" = ros ]; then
+  MicroXRCEAgent udp4 -p 8888 > "${OUT%.csv}_agent.log" 2>&1 &     # PX4 SITL's client connects to 127.0.0.1:8888 by itself
+fi
 
 gz sim -r -s --verbose=1 "$HERE/sim/world.sdf" > "${OUT%.csv}_gz.log" 2>&1 &
 sleep 5
+if [ "$FIX" = ros ]; then   # the carrier's beacon as a ROS 2 topic, from the simulated carrier
+  ( cd "$HERE" && bash -c "source '$ROS_SETUP' && exec python3 -m ugv.beacon_node --sim" > "${OUT%.csv}_beacon.log" 2>&1 ) &
+fi
 # `tail -f /dev/null |` keeps PX4's console shell fed: on a closed stdin it
 # re-prompts in a tight loop, 237 MB of "pxh>" a minute, and eats a core.
 # PX4 spawns file://$PX4_GZ_MODELS/<model>/model.sdf; sim/ carries our composed
@@ -47,13 +63,26 @@ for kv in "CAL_MAG0_XOFF 0" "CAL_MAG0_YOFF 0" "CAL_MAG0_ZOFF 0" "EKF2_MAG_CHECK 
           "MPC_XY_VEL_P_ACC 1.8" "MPC_XY_VEL_D_ACC 0.2" "MPC_XY_VEL_I_ACC 0.4"; do
   "$B/px4-param" set $kv >/dev/null 2>&1
 done
-sleep 8   # the old harness needed this long before the EKF would let it arm
-# Takeoff with PX4's own commander: the API takeoff did not lift this vehicle in
-# the previous stack and the commander always has. run.py takes over airborne.
-"$B/px4-commander" arm >/dev/null 2>&1; sleep 2
-"$B/px4-commander" takeoff >/dev/null 2>&1
+# Arm only once PX4 says it is ready - with more processes on the machine its boot
+# can outlast a fixed sleep, and an early arm is denied silently. Takeoff with
+# PX4's own commander: the API takeoff did not lift this vehicle in the previous
+# stack and the commander always has. Retried until PX4 reports the takeoff.
+for i in $(seq 1 60); do grep -q "Ready for takeoff" "${OUT%.csv}_px4.log" 2>/dev/null && break; sleep 1; done
+sleep 3
+for attempt in 1 2 3; do
+  "$B/px4-commander" arm >/dev/null 2>&1; sleep 2
+  "$B/px4-commander" takeoff >/dev/null 2>&1
+  for i in $(seq 1 10); do grep -q "Takeoff detected" "${OUT%.csv}_px4.log" 2>/dev/null && break 2; sleep 1; done
+  echo "[run] takeoff attempt $attempt not detected, retrying"
+done
 
-cd "$HERE" && python3 -m landing.run "$OUT" ${YAWR:-0.0} ${SERR:--} $LAW 2>&1 | tee "${OUT%.csv}.log"
+cd "$HERE"
+if [ "$LINK" = ros ]; then
+  # sourced in a subshell without -u: the ROS setup scripts reference unset variables
+  bash -c "source '$ROS_SETUP' && source '$ROS_WS/install/setup.bash' && exec python3 -m landing.run '$OUT' ${YAWR:-0.0} ${SERR:--} $LAW" 2>&1 | tee "${OUT%.csv}.log"
+else
+  LINK=mavlink python3 -m landing.run "$OUT" ${YAWR:-0.0} ${SERR:--} $LAW 2>&1 | tee "${OUT%.csv}.log"
+fi
 rc=${PIPESTATUS[0]}
 cleanup
 echo "[run] exit $rc  ->  $OUT"

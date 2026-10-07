@@ -13,13 +13,20 @@ plumbing, and there is deliberately little of it.
 
 ## Stack
 
-Three processes, no ROS:
+ROS 2 is the communication channel between the vehicles and to the outside (`docs/decisions.md`):
+PX4 and the UAV's computer talk through PX4's own Micro XRCE-DDS client and `px4_msgs`; the
+carrier publishes its beacon fix as `/carrier/fix`; the landing publishes `/landing/phase`,
+`/landing/carrier_estimate` and `/landing/error` for anyone listening. The perception-control
+loop itself stays in one process - frame in, velocity command out - and does not know which
+transport carries it.
 
 | process | role |
 |---|---|
 | Gazebo Harmonic | `sim/world.sdf`: ground, a stock `r1_rover` driving itself, three ArUco markers on the twizy_rear_v1 deck |
-| PX4 SITL | stock x500 with a camera generated from the lab lens's measured intrinsics (`tools/gen_vehicle.py`); attaches to the running world by itself |
-| `landing/run.py` | reads the camera over gz transport, receives a simulated beacon fix of the carrier's position (and ground truth, for scoring only), drives the carrier, flies the vehicle over MAVLink with pymavlink |
+| PX4 SITL | stock x500 with a camera generated from the lab lens's measured intrinsics (`tools/gen_vehicle.py`); attaches to the running world by itself; its DDS client connects to the agent |
+| `MicroXRCEAgent` | the DDS side of PX4's link, UDP 8888 in simulation, serial on the vehicle |
+| `ugv/beacon_node.py` | the carrier's computer: publishes `/carrier/fix` (position only; Marvelmind on hardware, the simulated carrier's pose, sampled, delayed and noised, with `--sim`) |
+| `landing/run.py` | the UAV's computer: camera over gz transport (V4L2 on hardware), the fix from `/carrier/fix` (`FIX=ros`) or from the in-process beacon model (`FIX=gz`, the campaign default), PX4 through `io_px4_ros` (`LINK=ros`) or MAVLink (`LINK=mavlink`, bench fallback) |
 
 Ground truth is read for scoring and a pre-flight frame check only. It never enters the law.
 
@@ -32,7 +39,17 @@ Ground truth is read for scoring and a pre-flight frame check only. It never ent
     tools/score.py results/straight
 
 Requirements: Gazebo Harmonic, a built PX4 v1.17 SITL at `~/PX4-Autopilot`, Python with
-`opencv-python` (4.6+), `pymavlink`, `gz.transport13`/`gz.msgs10` bindings, `pyyaml`.
+`opencv-python` (4.6+), `gz.transport13`/`gz.msgs10` bindings, `pyyaml`; for the ROS 2 channel
+ROS 2 Jazzy, the Micro XRCE-DDS agent, and `px4_msgs` **at the PX4 tag in use** (v1.17.0) built in
+`$ROS_WS` (default `~/MDP/ros_ws`) - a mismatch deserialises silently wrong, which is why the
+version is pinned in `docs/decisions.md`. `pymavlink` only for the MAVLink fallback.
+
+    LINK=ros FIX=ros ./run.sh results/ros/r01.csv 0.15   # the full ROS 2 chain, as on the vehicles
+    LINK=mavlink ./run.sh results/bench/r01.csv           # MAVLink, no agent, no px4_msgs
+
+On a vehicle computer (Ubuntu 24.04): `apt install ros-jazzy-ros-base`, clone `px4_msgs` at the
+firmware's tag into a workspace and `colcon build` it once (about ten minutes), install the agent;
+everything else is `apt`, one `pip`, and `git pull`.
 
 ## Parameters
 
@@ -48,7 +65,7 @@ CHOSEN ones are tuning knobs.
 | range from `alt − 0.357` | range from apparent marker size | the EKF altitude datum moves ~50 mm between runs and ~90 mm within a descent; apparent size has no datum |
 | fitted 2×2 pixel mapping with an unexplained −5.7° rotation | pinhole ray rotated by the full attitude quaternion | the derivation is in `geometry.py`; `run.py` verifies its signs against ground truth before every flight and aborts on disagreement |
 | yaw-only rotation, ENU labels on NED vectors | NED throughout | the mislabelling was a documented latent bug |
-| uXRCE-DDS + `px4_msgs` + `ros_gz_bridge` + a private launch package | pymavlink on UDP 14540 | nothing to build, nothing to source; **the plant must be re-identified through this path before `k` is trusted** |
+| uXRCE-DDS + `px4_msgs` + `ros_gz_bridge` + a private launch package | first pymavlink on UDP 14540; then, by the supervisors' decision, back to uXRCE-DDS + `px4_msgs` as the lab's channel - but as one 90-line I/O module behind the same six calls, `px4_msgs` pinned to the firmware tag, no bridge, no launch package | the loop does not depend on the transport; the lab's other projects do |
 | contact rule on a z-stillness test | geometric: skid underside reaches the deck, from ground truth | the old rule fired 122 mm above touchdown |
 
 Carried over unchanged: the PX4 preflight parameter set, the commander-takeoff-then-offboard

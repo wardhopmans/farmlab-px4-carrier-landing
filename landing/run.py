@@ -17,7 +17,13 @@ import numpy as np
 
 from . import config, control, estimate, geometry, vision
 from .io_gz import Gz, enu_to_ned, yaw_enu_to_ned
-from .io_px4 import Px4
+LINK = os.environ.get('LINK', 'ros')                        # ROS 2 is the lab's channel; MAVLink stays for the bench
+FIX = os.environ.get('FIX', 'gz')                           # 'ros': the carrier's /carrier/fix topic; 'gz': the in-process beacon model
+if LINK == 'ros':
+    from .io_px4_ros import Px4
+    from . import io_ros
+else:
+    from .io_px4 import Px4
 
 
 def main(out, yaw_rate=None, beacon_sigma=None, law=None):
@@ -51,6 +57,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     gz = Gz(g('sim.world'), drone_name, carrier_name,
             on_frame=lambda gray, _t: vision.detect_all(gray, cx, cy) or None)
     px4 = Px4()
+    fixsrc = io_ros.CarrierFix() if FIX == 'ros' else None       # the carrier's fix over ROS 2, or the sim's in-process model
+    state = io_ros.StatePub() if LINK == 'ros' else None         # the landing's state, for anyone listening
     desc = control.Descent(g('descent.hover_alt'), g('descent.track_s'),
                            g('descent.rate'), g('descent.cutoff_alt'))
 
@@ -86,7 +94,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             continue
         pos = np.array(px4.pos); q = px4.q; alt = -pos[2]
         t_sim = gz.sim_time()
-        fix = gz.beacon_fix_ned(*beacon)                # the carrier's position: all it sends
+        fix = fixsrc.fix_ned() if fixsrc else gz.beacon_fix_ned(*beacon)   # the carrier's position: all it sends
         od = est.state(t_sim)                           # velocity and heading, estimated from the markers
         # heading: hold the current one while engaging offboard, then the carrier's,
         # so the skids lie along the panel instead of across it
@@ -148,7 +156,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             # within switch_dist of the fix, the camera takes over and the fix is not used again.
             gz.drive(v_fwd, w)
             if fix is not None:
-                vf = fixv.update(gz.fix[0], fix[0], fix[1])          # the fix's own motion, differenced on board
+                t_fix = fixsrc.fix_time() if fixsrc else gz.fix[0]
+                vf = fixv.update(t_fix, fix[0], fix[1])              # the fix's own motion, differenced on board
                 lead = np.zeros(2)
                 if np.hypot(vf[0], vf[1]) > 0.2:                     # moving: its course gives the heading, so aim
                     yaw_cmd = math.atan2(vf[1], vf[0])                # at the marker cluster, not the beacon, aligned
@@ -246,6 +255,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 gz.drive(0.0, 0.0); px4.land(); fh.close()
                 print('[run] complete'); return 0
 
+        if state is not None:
+            state.publish(phase, od, e)
         # ---------------- log
         lv = last_vis[used][:3] if (last_vis and used in last_vis) else (float('nan'),) * 3
         en = e if e is not None else (float('nan'),) * 3
