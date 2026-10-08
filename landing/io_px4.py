@@ -3,7 +3,7 @@
 PX4 SITL serves the offboard API on UDP 14540. Offboard mode needs setpoints
 streaming BEFORE the mode switch and continuously after it, or PX4 falls back.
 """
-import time
+import os, time
 from pymavlink import mavutil
 
 _M = mavutil.mavlink
@@ -18,7 +18,8 @@ _IGN_YAWRATE = _M.POSITION_TARGET_TYPEMASK_YAW_RATE_IGNORE
 
 
 class Px4:
-    def __init__(self, url='udpin:0.0.0.0:14540'):
+    def __init__(self, url=None):
+        url = url or os.environ.get('PX4_URL', 'udpin:0.0.0.0:14540')   # a serial device on the vehicle, e.g. /dev/ttyACM0
         self.m = mavutil.mavlink_connection(url)
         self.m.wait_heartbeat(timeout=60)
         self.sys, self.comp = self.m.target_system, self.m.target_component

@@ -1,0 +1,53 @@
+"""The vehicle's camera on hardware: a V4L2 webcam (the lab C920) into the same on_frame
+callback the simulated camera feeds, so the mission does not know which it has.
+
+Structural settings only, applied at start (docs/decisions.md): automatic exposure with the
+frame-rate drop disabled, autofocus off at infinity, 50 Hz flicker filter. No hand-set
+exposure or gain - the camera must stay a general camera. CAM_DEV is a V4L2 index or, for a
+bench test, a video file. Detections carry the capture time; the attitude is paired with
+them in the mission exactly as for the simulated camera.
+"""
+import os, subprocess, threading, time
+import cv2
+
+_FLAGS = ['auto_exposure=3', 'exposure_dynamic_framerate=0', 'power_line_frequency=1',
+          'focus_automatic_continuous=0', 'focus_absolute=0']
+
+
+class Camera:
+    def __init__(self, width, height, on_frame, dev=None):
+        dev = os.environ.get('CAM_DEV', '0') if dev is None else dev
+        self.on_frame, self.lock = on_frame, threading.Lock()
+        self.det, self.det_t, self.n_frames = None, -1.0, 0
+        if str(dev).isdigit():
+            for f in _FLAGS:                                   # a flag the unit lacks is skipped, not fatal
+                subprocess.run(['v4l2-ctl', '-d', f'/dev/video{dev}', '-c', f], capture_output=True)
+            self.cap = cv2.VideoCapture(int(dev), cv2.CAP_V4L2)
+            self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
+            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width); self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+            self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        else:
+            self.cap = cv2.VideoCapture(str(dev))
+        if not self.cap.isOpened():
+            raise RuntimeError(f'camera {dev} did not open')
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        while True:
+            ok, frame = self.cap.read()
+            if not ok:
+                time.sleep(0.05); continue
+            t = time.time()
+            det = self.on_frame(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), t)
+            with self.lock:
+                self.n_frames += 1
+                if det:
+                    self.det, self.det_t = det, t
+
+    def latest_detection(self):
+        with self.lock:
+            return self.det, self.det_t
+
+    def sim_time(self):
+        """Wall time: on hardware the clock the detections are stamped with."""
+        return time.time()

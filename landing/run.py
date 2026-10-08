@@ -7,6 +7,10 @@ Phases
   track     carrier starts; loop closed at hover altitude for track_s
   descend   fixed rate; loop closed above cutoff, feedforward only below
   done      geometric touchdown from ground truth, then land
+  observe   (MISSION=observe) the whole pipeline, no commands: for flights by hand over markers
+
+HW=1 flies the real vehicle: the V4L2 camera (io_real), no Gazebo, no ground truth, no
+carrier drive; the fix from /carrier/fix (FIX=ros) or none. The pilot owns the mode switch.
 
 Takeoff is done by run.sh with px4-commander before this starts: NAV_TAKEOFF sent
 over the API did not lift this vehicle in the previous stack, and the commander
@@ -16,14 +20,18 @@ import csv, json, math, os, sys, time
 import numpy as np
 
 from . import config, control, estimate, geometry, vision
-from .io_gz import Gz, enu_to_ned, yaw_enu_to_ned
 LINK = os.environ.get('LINK', 'ros')                        # ROS 2 is the lab's channel; MAVLink stays for the bench
 FIX = os.environ.get('FIX', 'gz')                           # 'ros': the carrier's /carrier/fix topic; 'gz': the in-process beacon model
+HW = os.environ.get('HW', '0') == '1'                       # the real vehicle: no Gazebo in the process
 if LINK == 'ros':
     from .io_px4_ros import Px4
     from . import io_ros
 else:
     from .io_px4 import Px4
+if HW:
+    from .io_real import Camera
+else:
+    from .io_gz import Gz, enu_to_ned, yaw_enu_to_ned
 
 
 def main(out, yaw_rate=None, beacon_sigma=None, law=None):
@@ -54,8 +62,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     dt = 1.0 / g('sim.rate_hz')
     drone_name, carrier_name = g('sim.drone_model'), g('sim.carrier_model')
 
-    gz = Gz(g('sim.world'), drone_name, carrier_name,
-            on_frame=lambda gray, _t: vision.detect_all(gray, cx, cy) or None)
+    on_frame = lambda gray, _t: vision.detect_all(gray, cx, cy) or None
+    gz = Camera(g('camera.width'), g('camera.height'), on_frame) if HW else Gz(g('sim.world'), drone_name, carrier_name, on_frame=on_frame)
     px4 = Px4()
     fixsrc = io_ros.CarrierFix() if FIX == 'ros' else None       # the carrier's fix over ROS 2, or the sim's in-process model
     state = io_ros.StatePub() if LINK == 'ros' else None         # the landing's state, for anyone listening
@@ -80,6 +88,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     check_buf = []; acquired = None; closed_in = False; t_sim_prev = None
 
     def truth(name, at=None):
+        if HW:
+            return None
         p = gz.truth(name) if at is None else gz.truth_at(name, at)
         if p is None:
             return None
@@ -94,7 +104,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             continue
         pos = np.array(px4.pos); q = px4.q; alt = -pos[2]
         t_sim = gz.sim_time()
-        fix = fixsrc.fix_ned() if fixsrc else gz.beacon_fix_ned(*beacon)   # the carrier's position: all it sends
+        fix = fixsrc.fix_ned() if fixsrc else (None if HW else gz.beacon_fix_ned(*beacon))   # the carrier's position: all it sends
         od = est.state(t_sim)                           # velocity and heading, estimated from the markers
         # heading: hold the current one while engaging offboard, then the carrier's,
         # so the skids lie along the panel instead of across it
@@ -132,7 +142,16 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
         u = np.zeros(2); u_d = 0.0; closed = False
 
         # ---------------- phases
-        if phase == 'connect':
+        if mission == 'observe':
+            # nothing is commanded; the pilot flies. Once a second: what the vehicle sees and believes.
+            phase = 'observe'
+            if int(t) != int(t - dt):
+                seen = ', '.join(f'{i}:{last_vis[i][2]:.0f}px' for i in sorted(last_vis)) if fresh else 'none'
+                es = f'e=({e[0]:+.2f},{e[1]:+.2f},{e[2]:+.2f}) m' if e is not None else 'e=--'
+                print(f'[obs] alt {alt:5.2f} m  markers {seen:<28s} {es}  heading {math.degrees(psi):6.1f} deg  '
+                      f'v_c_est ({od[0]:+.2f},{od[1]:+.2f}) m/s' if od is not None else
+                      f'[obs] alt {alt:5.2f} m  markers {seen:<28s} {es}', flush=True)
+        elif phase == 'connect':
             px4.send_position(pos[0], pos[1], pos[2], yaw_cmd)
             if time.time() - t_phase > 60:
                 print(f'[run] ABORT: not airborne after 60 s (alt {alt:.2f} m) - takeoff failed')
@@ -154,7 +173,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
         elif phase == 'transit':
             # The carrier is already moving. Fly to its beacon fix; once a marker decodes
             # within switch_dist of the fix, the camera takes over and the fix is not used again.
-            gz.drive(v_fwd, w)
+            HW or gz.drive(v_fwd, w)
             if fix is not None:
                 t_fix = fixsrc.fix_time() if fixsrc else gz.fix[0]
                 vf = fixv.update(t_fix, fix[0], fix[1])              # the fix's own motion, differenced on board
@@ -178,10 +197,10 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 print(f'[run] MISS: no marker seen within {acq_timeout:.0f} s of the approach')
                 with open(out[:-4] + '_contact.json', 'w') as cf:
                     json.dump({'miss': True, 'acquired': False, 'reason': 'not acquired'}, cf, indent=1)
-                gz.drive(0.0, 0.0); px4.land(); fh.close(); return 5
+                HW or gz.drive(0.0, 0.0); px4.land(); fh.close(); return 5
 
         elif phase == 'check':
-            gz.drive(v_fwd, w)
+            HW or gz.drive(v_fwd, w)
             # Close on the aim point with the VISION law first: acquisition happens up
             # to 3.5 m out, and a frame check regressed during that transit reads the
             # far-field, fast-moving case it was never designed for (e25 aborted on
@@ -221,7 +240,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     print(f'[run] tracking; carrier {v_fwd} m/s, yaw rate {w} rad/s')
 
         elif phase in ('track', 'descend'):
-            gz.drive(v_fwd, w)
+            HW or gz.drive(v_fwd, w)
             alt_cmd, want_closed = desc.step(t_sim, alt)      # simulation time: 15 s of track is 15 s
             closed = want_closed and e is not None
             if closed:
@@ -249,10 +268,10 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     t_phase = time.time(); phase = 'done'
 
         elif phase == 'done':
-            gz.drive(v_fwd, w)
+            HW or gz.drive(v_fwd, w)
             px4.send_velocity(vc[0], vc[1], 0.3, yaw_cmd)
             if time.time() - t_phase > 2.0:
-                gz.drive(0.0, 0.0); px4.land(); fh.close()
+                HW or gz.drive(0.0, 0.0); px4.land(); fh.close()
                 print('[run] complete'); return 0
 
         if state is not None:
@@ -270,8 +289,11 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
         row += [f'{px4.vel[0]:.3f}', f'{px4.vel[1]:.3f}'] if px4.vel else ['nan', 'nan']
         row += [f'{psi:.4f}', f'{est.age(t_sim):.2f}', *([f'{fix[0]:.3f}', f'{fix[1]:.3f}'] if fix else ['nan', 'nan'])]
         wr.writerow(row)
-        if time.time() - t0 > 400:
-            print('[run] wall-clock guard'); px4.land(); fh.close(); return 2
+        if time.time() - t0 > float(os.environ.get('MAX_S', '400')):
+            print('[run] time guard'); fh.close()
+            if mission != 'observe':
+                px4.land()
+            return 2
 
 
 def _contact(t, gd, gc, q, C):

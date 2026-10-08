@@ -47,6 +47,15 @@ version is pinned in `docs/decisions.md`. `pymavlink` only for the MAVLink fallb
     LINK=ros FIX=ros ./run.sh results/ros/r01.csv 0.15   # the full ROS 2 chain, as on the vehicles
     LINK=mavlink ./run.sh results/bench/r01.csv           # MAVLink, no agent, no px4_msgs
 
+On the vehicle, flown by hand over markers, commanding nothing (the first hardware test):
+
+    HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 MISSION=observe python3 -m landing.run results/obs/r01.csv
+
+`HW=1` takes the camera from V4L2 (`landing/io_real.py`, `CAM_DEV` to choose it) and keeps
+Gazebo out of the process; `MISSION=observe` runs the whole pipeline - detections, the offset
+to the aim point, the heading from the markers, the carrier estimate - logs it and prints a
+line a second, and sends no setpoint and no mode command. The pilot owns the mode switch.
+
 On a vehicle computer (Ubuntu 24.04): `apt install ros-jazzy-ros-base`, clone `px4_msgs` at the
 firmware's tag into a workspace and `colcon build` it once (about ten minutes), install the agent;
 everything else is `apt`, one `pip`, and `git pull`.
