@@ -148,9 +148,19 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             if int(t) != int(t - dt):
                 seen = ', '.join(f'{i}:{last_vis[i][2]:.0f}px' for i in sorted(last_vis)) if fresh else 'none'
                 es = f'e=({e[0]:+.2f},{e[1]:+.2f},{e[2]:+.2f}) m' if e is not None else 'e=--'
-                print(f'[obs] alt {alt:5.2f} m  markers {seen:<28s} {es}  heading {math.degrees(psi):6.1f} deg  '
-                      f'v_c_est ({od[0]:+.2f},{od[1]:+.2f}) m/s' if od is not None else
-                      f'[obs] alt {alt:5.2f} m  markers {seen:<28s} {es}', flush=True)
+                # every visible marker's own estimate of the aim point: they must agree, or the
+                # layout on the deck (or a lever arm) is wrong - the check that needs no truth
+                agree = ''
+                if fresh and len(last_vis) > 1:
+                    pts = []
+                    for i, (u_, v_, s_, uu, vv) in last_vis.items():
+                        ps = geometry.marker_heading_ned(u_, v_, uu, vv, q, fx)
+                        lv = geometry.carrier_to_ned(markers[i]['x'] - aim[0], markers[i]['y'] - aim[1], ps)
+                        pts.append(geometry.marker_offset_ned(u_, v_, s_, q, fx, markers[i]['size'], cam_xyz)[:2] - lv)
+                    agree = f'  markers agree on the aim within {max(np.linalg.norm(a - b) for a in pts for b in pts) * 100:.0f} cm'
+                hd = f'{math.degrees(psi):6.1f}' if e is not None else '   nan'
+                print(f'[obs] alt {alt:5.2f} m  markers {seen:<24s} {es}  heading {hd} deg{agree}', flush=True)
+                fh.flush()
         elif phase == 'connect':
             px4.send_position(pos[0], pos[1], pos[2], yaw_cmd)
             if time.time() - t_phase > 60:
