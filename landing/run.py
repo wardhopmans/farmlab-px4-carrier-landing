@@ -10,7 +10,13 @@ Phases
   observe   (MISSION=observe) the whole pipeline, no commands: for flights by hand over markers
 
 HW=1 flies the real vehicle: the V4L2 camera (io_real), no Gazebo, no ground truth, no
-carrier drive; the fix from /carrier/fix (FIX=ros) or none. The pilot owns the mode switch.
+carrier drive; the fix from /carrier/fix (FIX=ros) or none. The pilot owns the mode switch:
+  manual    (HW, MISSION=hover|land) the pilot flies; the loop streams what it WOULD command
+            so the Offboard switch is accepted and continuous; EV=1 feeds the autopilot the
+            vehicle's pose in the marker frame, which is the position it has indoors
+  track     the pilot switched to Offboard: hold over the aim point (hover: for ever)
+  descend   as in simulation; the autopilot's land detector disarms on the deck -> done
+  Leaving Offboard on the switch returns to manual at any time.
 
 Takeoff is done by run.sh with px4-commander before this starts: NAV_TAKEOFF sent
 over the API did not lift this vehicle in the previous stack, and the commander
@@ -48,7 +54,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     law = law or g('control.law'); tau_ff = g('control.tau_ff')
     i_on_aim = os.environ.get('I_ON_AIM', '1' if g('control.i_on_aim_only') else '0') == '1'
     fb = control.Feedback(k, law, g('control.ti'), g('control.td'), g('control.tau_d'), g('control.i_max'), g('control.i_band'))
-    mission = os.environ.get('MISSION', 'land')         # 'velstep' re-identifies the plant
+    mission = os.environ.get('MISSION', 'land')         # 'velstep' re-identifies the plant; HW: 'observe' | 'hover' | 'land'
+    ev = os.environ.get('EV', '0') == '1'               # feed the autopilot the vehicle's pose in the marker frame
     do_check = os.environ.get('CHECK', '1') != '0'      # CHECK=0: no ground truth touches the mission
     print(f'[run] law {law}  k {k}  ti {g("control.ti")}  td {g("control.td")}  tau_ff {tau_ff}  mission {mission}')
     v_fwd = g('carrier.speed'); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
@@ -135,6 +142,11 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 e = e - np.array([lever[0], lever[1], 0.0])
                 if new_det and px4.vel is not None:
                     od = est.update(last_vis_t, e[:2], px4.vel, psi, used)
+                if new_det and ev:
+                    # the markers as the positioning system: the vehicle's pose in the marker frame
+                    xm, ym, zm, yawm = geometry.pose_in_marker_frame(e, psi, geometry.yaw_of(q))
+                    roll, pitch, _ = geometry.rpy_of(q)
+                    px4.send_vision(xm, ym, zm, roll, pitch, yawm, last_vis_t)
         vc = np.array([od[0], od[1]]) if (od is not None and phase in ('track', 'descend', 'done')) \
             else np.zeros(2)
         ac = control.centripetal_ned(od[0], od[1], od[3]) if od is not None else None
@@ -142,7 +154,43 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
         u = np.zeros(2); u_d = 0.0; closed = False
 
         # ---------------- phases
-        if mission == 'observe':
+        if HW and mission in ('hover', 'land'):
+            if phase in ('connect', 'manual'):
+                # the pilot flies; stream the command the loop would give, so the switch to
+                # Offboard is accepted and seamless. Without a marker: hold here.
+                phase = 'manual'
+                u = control.law(e[:2], np.zeros(2), k, max_v=max_v) if e is not None else np.zeros(2)
+                px4.send_velocity_alt(u[0], u[1], pos[2], yaw_cmd)
+                if px4.offboard_active:
+                    desc = control.Descent(alt, float('inf') if mission == 'hover' else g('descent.track_s'),
+                                           g('descent.rate'), g('descent.cutoff_alt'))
+                    fb.reset(); phase, t_phase = 'track', time.time()
+                    print(f'[run] OFFBOARD at {alt:.2f} m: {"holding over the aim point" if mission == "hover" else "tracking, then descending"}', flush=True)
+            elif phase in ('track', 'descend'):
+                if not px4.offboard_active:
+                    phase = 'manual'; fb.reset(); print('[run] pilot took over', flush=True)
+                else:
+                    alt_cmd, want_closed = desc.step(t_sim, alt)
+                    closed = want_closed and e is not None
+                    u = control.law(e[:2], vc, k, ac, tau_ff, max_v, fb, last_vis_t, dts, allow_i=(used == aim_id or not i_on_aim)) if closed else (fb.reset() or vc.copy())
+                    if alt_cmd is not None:
+                        px4.send_velocity_alt(u[0], u[1], -alt_cmd, yaw_cmd); u_d = 0.0
+                    else:
+                        u_d = desc.rate; px4.send_velocity(u[0], u[1], u_d, yaw_cmd)
+                    if phase == 'track' and alt_cmd is None:
+                        phase = 'descend'; print(f'[run] descending at {desc.rate} m/s', flush=True)
+                    if phase == 'descend' and not px4.armed:
+                        print(f'[run] TOUCHDOWN: the autopilot disarmed on the deck at alt {alt:.2f} m', flush=True)
+                        with open(out[:-4] + '_contact.json', 'w') as cf:
+                            json.dump({'hw': True, 'miss': False, 'alt_at_disarm': alt, 'acquired': acquired}, cf, indent=1)
+                        fh.close(); return 0
+            if int(t) != int(t - dt):
+                seen = ', '.join(f'{i}:{last_vis[i][2]:.0f}px' for i in sorted(last_vis)) if fresh else 'none'
+                es = f'e=({e[0]:+.2f},{e[1]:+.2f},{e[2]:+.2f})' if e is not None else 'e=--'
+                print(f'[{phase:7s}] alt {alt:5.2f} m  {"OFFBOARD" if px4.offboard_active else "pilot   "}  markers {seen:<22s} {es}  u=({u[0]:+.2f},{u[1]:+.2f})', flush=True)
+                fh.flush()
+
+        elif mission == 'observe':
             # nothing is commanded; the pilot flies. Once a second: what the vehicle sees and believes.
             phase = 'observe'
             if int(t) != int(t - dt):

@@ -92,3 +92,31 @@ def marker_heading_ned(u, v, up_u, up_v, q, fx):
     bot = R @ ray_body(u - up_u / 2, v - up_v / 2, fx)
     d = top / top[2] - bot / bot[2]                    # same depth (down = 1): a direction on the deck
     return float(np.arctan2(d[1], d[0]))
+
+
+def rpy_of(q):
+    """(roll, pitch, yaw) of a (w, x, y, z) quaternion."""
+    w, x, y, z = q
+    return (float(np.arctan2(2*(w*x + y*z), 1 - 2*(x*x + y*y))),
+            float(np.arcsin(max(-1.0, min(1.0, 2*(w*y - z*x))))),
+            float(np.arctan2(2*(w*z + x*y), 1 - 2*(y*y + z*z))))
+
+
+def quat_of(roll, pitch, yaw):
+    """(w, x, y, z) quaternion of roll, pitch, yaw (ZYX)."""
+    cr, sr, cp, sp, cy, sy = np.cos(roll/2), np.sin(roll/2), np.cos(pitch/2), np.sin(pitch/2), np.cos(yaw/2), np.sin(yaw/2)
+    return (float(cr*cp*cy + sr*sp*sy), float(sr*cp*cy - cr*sp*sy),
+            float(cr*sp*cy + sr*cp*sy), float(cr*cp*sy - sr*sp*cy))
+
+
+def pose_in_marker_frame(e_ned, psi_marker, yaw_vehicle):
+    """The vehicle's position and yaw in the MARKER frame: origin at the aim point, x along the
+    marker's top edge, z down. From the offset e (vehicle -> aim point, NED) and the marker's
+    heading psi, both measured with the same attitude. This is what the autopilot's estimator
+    is fed as external vision, so the markers become the positioning system indoors.
+    """
+    c, s = np.cos(psi_marker), np.sin(psi_marker)
+    x = -e_ned[0] * c - e_ned[1] * s
+    y = e_ned[0] * s - e_ned[1] * c
+    yaw = (yaw_vehicle - psi_marker + np.pi) % (2 * np.pi) - np.pi
+    return float(x), float(y), float(-e_ned[2]), float(yaw)

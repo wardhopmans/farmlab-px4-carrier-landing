@@ -24,13 +24,15 @@ class Px4:
         self.m.wait_heartbeat(timeout=60)
         self.sys, self.comp = self.m.target_system, self.m.target_component
         for msg_id, hz in ((_M.MAVLINK_MSG_ID_LOCAL_POSITION_NED, 50),
-                           (_M.MAVLINK_MSG_ID_ATTITUDE_QUATERNION, 50)):
+                           (_M.MAVLINK_MSG_ID_ATTITUDE_QUATERNION, 50),
+                           (_M.MAVLINK_MSG_ID_HEARTBEAT, 5)):
             self.m.mav.command_long_send(self.sys, self.comp,
                                          _M.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
                                          msg_id, int(1e6 / hz), 0, 0, 0, 0, 0)
         self.pos = None      # (n, e, d)
         self.vel = None
         self.q = None        # (w, x, y, z)
+        self.armed, self.offboard_active = False, False      # from the heartbeat: who has authority
         self.t0 = time.time()
 
     def poll(self):
@@ -43,6 +45,9 @@ class Px4:
                 self.pos = (msg.x, msg.y, msg.z); self.vel = (msg.vx, msg.vy, msg.vz)
             elif t == 'ATTITUDE_QUATERNION':
                 self.q = (msg.q1, msg.q2, msg.q3, msg.q4)
+            elif t == 'HEARTBEAT' and msg.type != _M.MAV_TYPE_GCS:
+                self.armed = bool(msg.base_mode & _M.MAV_MODE_FLAG_SAFETY_ARMED)
+                self.offboard_active = ((msg.custom_mode >> 16) & 0xFF) == 6      # PX4 main mode 6 = OFFBOARD
 
     def _ms(self):
         return int((time.time() - self.t0) * 1000) & 0xFFFFFFFF
@@ -73,6 +78,11 @@ class Px4:
             self._ms(), self.sys, self.comp, _M.MAV_FRAME_LOCAL_NED,
             _IGN_VEL | _IGN_ACC | _IGN_YAWRATE,
             float(n), float(e), float(d), 0, 0, 0, 0, 0, 0, float(yaw), 0)
+
+    def send_vision(self, x, y, z, roll, pitch, yaw, t_s):
+        """The vehicle's pose in the marker frame, for the autopilot's estimator (external vision)."""
+        self.m.mav.vision_position_estimate_send(int(t_s * 1e6), float(x), float(y), float(z),
+                                                 float(roll), float(pitch), float(yaw))   # covariance: the autopilot's own (EKF2_EV_NOISE_MD 0)
 
     def offboard(self):
         # PX4 custom main mode 6 = OFFBOARD

@@ -13,7 +13,8 @@ import rclpy
 from rclpy.node import Node
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, HistoryPolicy
-from px4_msgs.msg import OffboardControlMode, TrajectorySetpoint, VehicleCommand, VehicleLocalPosition, VehicleAttitude
+from px4_msgs.msg import (OffboardControlMode, TrajectorySetpoint, VehicleCommand, VehicleLocalPosition,
+                          VehicleAttitude, VehicleStatus, VehicleOdometry)
 
 _QOS = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                   history=HistoryPolicy.KEEP_LAST, depth=1)
@@ -28,8 +29,11 @@ class Px4:
         self.pos = None      # (n, e, d)
         self.vel = None
         self.q = None        # (w, x, y, z)
+        self.armed, self.offboard_active = False, False      # from vehicle_status: who has authority
         # PX4 >= 1.16 suffixes versioned messages with _v<N>: in v1.17 VehicleLocalPosition is v1,
         # VehicleAttitude v0 (no suffix); the /fmu/in topics used here carry none
+        self.node.create_subscription(VehicleStatus, '/fmu/out/vehicle_status_v1', self._on_status, _QOS)
+        self.pub_vis = self.node.create_publisher(VehicleOdometry, '/fmu/in/vehicle_visual_odometry', _QOS)
         self.node.create_subscription(VehicleLocalPosition, '/fmu/out/vehicle_local_position_v1', self._on_pos, _QOS)
         self.node.create_subscription(VehicleAttitude, '/fmu/out/vehicle_attitude', self._on_att, _QOS)
         self.pub_mode = self.node.create_publisher(OffboardControlMode, '/fmu/in/offboard_control_mode', _QOS)
@@ -45,6 +49,10 @@ class Px4:
 
     def _on_pos(self, m):
         self.pos = (m.x, m.y, m.z); self.vel = (m.vx, m.vy, m.vz)
+
+    def _on_status(self, m):
+        self.armed = m.arming_state == VehicleStatus.ARMING_STATE_ARMED
+        self.offboard_active = m.nav_state == VehicleStatus.NAVIGATION_STATE_OFFBOARD
 
     def _on_att(self, m):
         self.q = (float(m.q[0]), float(m.q[1]), float(m.q[2]), float(m.q[3]))
@@ -76,6 +84,17 @@ class Px4:
 
     def send_position(self, n, e, d, yaw=0.0):
         self._send([n, e, d], [NAN] * 3, yaw, True, False)
+
+    def send_vision(self, x, y, z, roll, pitch, yaw, t_s):
+        """The vehicle's pose in the marker frame, for the autopilot's estimator (external vision)."""
+        from .geometry import quat_of
+        o = VehicleOdometry(); o.timestamp = self._us(); o.timestamp_sample = int(t_s * 1e6)
+        o.pose_frame = VehicleOdometry.POSE_FRAME_NED
+        o.position = [float(x), float(y), float(z)]; o.q = [float(v) for v in quat_of(roll, pitch, yaw)]
+        o.velocity_frame = VehicleOdometry.VELOCITY_FRAME_NED
+        o.velocity = [NAN] * 3; o.angular_velocity = [NAN] * 3
+        o.position_variance = [NAN] * 3; o.orientation_variance = [NAN] * 3; o.velocity_variance = [NAN] * 3
+        self.pub_vis.publish(o)
 
     def _command(self, command, p1=0.0, p2=0.0):
         c = VehicleCommand(); c.timestamp = self._us(); c.command = command
