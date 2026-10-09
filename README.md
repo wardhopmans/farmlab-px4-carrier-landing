@@ -258,6 +258,29 @@ beacon's specification rather than the controller's - heading to 1-2° (dual-ant
 GNSS or a calibrated compass) for landings under ~20 mm in turns. The switch is off by
 default pending a nominal-channel check; it is the recommended setting on hardware.
 
+## Hardware status (2026-10-09)
+
+The lab vehicle is the X500 with a Pixhawk 6C (PX4 1.15.4), a Raspberry Pi 4 on Ubuntu 24.04
+and the Logitech C920 looking down; the Pi talks to the autopilot over USB (MAVLink, the bench
+link) until the ROS 2 link is installed on it. Everything below ran `MISSION=observe`: the whole
+pipeline live, nothing commanded, the pilot flying. Logs in `results/obs/` on the Pi.
+
+| test | result |
+|---|---|
+| camera check on the floor, three printed markers | all three decode, the tiled 300 mm included; 25 fps with the flight settings, 10 fps while recording |
+| bench geometry, drone carried on the cord, props off | every marker's lever-arm estimate of the aim point agrees **within 1-2 cm** through a full walk around at 1.2-2.2 m; camera mount rotation confirmed 0 |
+| the same with two markers turned on the floor | 36 and 63 cm disagreement - the check caught the layout error on the ground (`docs/print/layout.png` is the layout instruction) |
+| flights 1-2, pilot hovering | paper markers lift and spin in the downwash: the 50 mm marker's heading walked 37 deg while the vehicle's yaw did not; sheets must be fixed to a rigid board |
+| flights 3-4, markers pinned, 1.1-2.3 m | 300 + 150 mm agree on the aim **within 0-2 cm for 20 s in the air**, heading steady to +-2 deg; the 50 mm marker drops out above ~1.5 m (21-34 px, the blur floor) and carries the last metre (88-111 px at 0.5 m) - the handover as designed |
+
+What the in-flight numbers mean for the loop: at the hover altitude the 150 mm marker flies the
+vehicle, the aim marker takes over around 1.5 m, and the agreement between markers in the air is
+inside the campaign's landing error. Not yet done on hardware: the position feed to the
+autopilot (`EV=1`, the markers as the indoor position source; needs `EKF2_GPS_CTRL 0`,
+`EKF2_HGT_REF 3` on the vehicle), the hover on the pilot's Offboard switch (`MISSION=hover`),
+and the landing (`MISSION=land`). Found on the way: `SYS_USB_AUTO` must be 2 for MAVLink on
+the Pixhawk's USB, and Ubuntu's ModemManager must be removed from the Pi or it holds the port.
+
 ## Then and now
 
 `docs/figures/touchdown/` holds the skid footprints of Gupta's MPC (v0 deck with the
