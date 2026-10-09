@@ -21,7 +21,8 @@ class Px4:
     def __init__(self, url=None):
         url = url or os.environ.get('PX4_URL', 'udpin:0.0.0.0:14540')   # a serial device on the vehicle, e.g. /dev/ttyACM0
         self.m = mavutil.mavlink_connection(url)
-        self.m.wait_heartbeat(timeout=60)
+        if self.m.wait_heartbeat(timeout=60) is None:
+            raise TimeoutError(f'no MAVLink heartbeat on {url} in 60 s - on a USB link the autopilot needs SYS_USB_AUTO = 2')
         self.sys, self.comp = self.m.target_system, self.m.target_component
         for msg_id, hz in ((_M.MAVLINK_MSG_ID_LOCAL_POSITION_NED, 50),
                            (_M.MAVLINK_MSG_ID_ATTITUDE_QUATERNION, 50),
