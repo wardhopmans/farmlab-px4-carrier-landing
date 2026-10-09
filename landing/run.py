@@ -70,7 +70,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     dt = 1.0 / g('sim.rate_hz')
     drone_name, carrier_name = g('sim.drone_model'), g('sim.carrier_model')
 
-    on_frame = lambda gray, _t: vision.detect_all(gray, cx, cy) or None
+    rot = g('camera.rotation_deg')
+    on_frame = lambda gray, _t: vision.rotate(vision.detect_all(gray, cx, cy), rot) or None
     gz = Camera(g('camera.width'), g('camera.height'), on_frame) if HW else Gz(g('sim.world'), drone_name, carrier_name, on_frame=on_frame)
     px4 = Px4()
     fixsrc = io_ros.CarrierFix() if FIX == 'ros' else None       # the carrier's fix over ROS 2, or the sim's in-process model
@@ -207,8 +208,13 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                         lv = geometry.carrier_to_ned(markers[i]['x'] - aim[0], markers[i]['y'] - aim[1], ps)
                         pts.append(geometry.marker_offset_ned(u_, v_, s_, q, fx, markers[i]['size'], cam_xyz)[:2] - lv)
                     agree = f'  markers agree on the aim within {max(np.linalg.norm(a - b) for a in pts for b in pts) * 100:.0f} cm'
-                hd = f'{math.degrees(psi):6.1f}' if e is not None else '   nan'
-                print(f'[obs] alt {alt:5.2f} m  markers {seen:<24s} {es}  heading {hd} deg{agree}', flush=True)
+                if e is not None:
+                    # the same offset in the vehicle's own frame, which the hands can check:
+                    # move toward the nose -> fwd falls; move right -> right falls; tilt -> nothing
+                    eb = geometry.quat_to_R(q).T @ e
+                    rel = math.degrees((psi - geometry.yaw_of(q) + math.pi) % (2 * math.pi) - math.pi)
+                    es += f'  body fwd {eb[0]:+.2f} right {eb[1]:+.2f} down {eb[2]:+.2f}  marker dir rel. nose {rel:+6.1f} deg'
+                print(f'[obs] markers {seen:<24s} {es}{agree}', flush=True)
                 fh.flush()
         elif phase == 'connect':
             px4.send_position(pos[0], pos[1], pos[2], yaw_cmd)
@@ -387,5 +393,8 @@ if __name__ == '__main__':
     yr = float(sys.argv[2]) if len(sys.argv) > 2 else None
     sg = float(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3] != '-' else None   # beacon sigma, m
     lw = sys.argv[4] if len(sys.argv) > 4 else None                                 # p | pi | pid
-    rc = main(out, yr, sg, lw)
+    try:
+        rc = main(out, yr, sg, lw)
+    except KeyboardInterrupt:
+        print('\n[run] stopped'); rc = 0
     sys.stdout.flush(); os._exit(rc or 0)

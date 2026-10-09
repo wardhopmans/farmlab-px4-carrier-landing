@@ -46,3 +46,15 @@ def make_marker(path, marker_id, cells_px=48):
                                cv2.BORDER_CONSTANT, value=255)
     cv2.imwrite(path, sheet)
     return sheet
+
+
+def rotate(det, deg):
+    """Detections as a camera mounted at 0 deg would see them: image "up" = the vehicle's nose.
+    deg is the mount rotation, clockwise seen from above (config camera.rotation_deg)."""
+    if not det or deg % 360 == 0:
+        return det
+    c, s_ = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+    out = {}
+    for i, (u, v, px, du, dv) in det.items():
+        out[i] = (float(c * u - s_ * v), float(s_ * u + c * v), px, float(c * du - s_ * dv), float(s_ * du + c * dv))
+    return out

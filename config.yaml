@@ -55,6 +55,7 @@ camera:                 # MEASURED  2026-10-06: the lab Logitech C920 on the Pi 
   cy: 360.0             #           Decode floor, auto exposure: 50 mm marker 151/151 at 2.0 m (22.7 px), 139/143 at 2.5 m (17.7 px)
   width: 1280
   height: 720
+  rotation_deg: 0       # MEASURED  how the camera is mounted, clockwise from above: 0 = image top toward the nose; set from the bench test
 
 markers:                # DICT_4X4_50; positions in the ROVER frame (x forward, y left), metres
   - {id: 7, size: 0.050, x: 0.250, y: 0.000, aim: true}   # terminal, AT the aim point; 50 mm so it fits among the bars (v1's size)
