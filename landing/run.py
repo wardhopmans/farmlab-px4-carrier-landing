@@ -50,7 +50,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     aim = (g('aim.x'), g('aim.y'))
     order = [aim_id] + [i for i in markers if i != aim_id]
     cam_xyz, skid_drop, deck_top = g('vehicle.cam_xyz'), g('vehicle.skid_drop'), g('vehicle.deck_top')
-    k, max_v, max_age = g('control.k'), g('control.max_v'), g('control.vision_max_age')
+    k, max_age = g('control.k'), g('control.vision_max_age')
+    max_v = float(os.environ.get('MAX_V', g('control.max_v')))   # MAX_V=0.5 for the first flights indoors
     law = law or g('control.law'); tau_ff = g('control.tau_ff')
     i_on_aim = os.environ.get('I_ON_AIM', '1' if g('control.i_on_aim_only') else '0') == '1'
     fb = control.Feedback(k, law, g('control.ti'), g('control.td'), g('control.tau_d'), g('control.i_max'), g('control.i_band'))
