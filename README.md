@@ -80,6 +80,17 @@ CHOSEN ones are tuning knobs.
 Carried over unchanged: the PX4 preflight parameter set, the commander-takeoff-then-offboard
 order, the physics step, the identified plant, the gain, the X500 skid geometry.
 
+**The delivered toolbox, measured** (2026-10-07, at the last commit of each of its three ROS 2
+packages in `~/MDP/raptor_ws/src`, before any later edits): 11,498 lines of its own code in
+336 files - 6,191 Python, 2,858 C++, 1,892 SDF, 646 launch, 147 CMake, 9 YAML/XML configuration
+files - plus about 220,000 lines of third-party packages the workspace had to build (apriltag,
+image_pipeline, px4_msgs, apriltag_ros), uXRCE-DDS and a bridge in the loop. Its MPC campaign on
+the v0 deck (10 flights per case, `results/mpc_ema_v0/campaign_rows.csv` in the archived
+repository): 55 mm median straight with 4 of 10 never reaching the deck, 279 mm turning with
+6 of 10. This stack: 787 lines of flight code in 6 files, one 98-line configuration, no
+middleware in the loop; 15 / 15 mm with the carrier's velocity reported, 15 / 26 mm with it
+estimated from the markers, 60 of 60 captured either way.
+
 ## Status
 
 Flown. Eight flights on 2026-10-01; the first seven found harness faults, none in the law:
