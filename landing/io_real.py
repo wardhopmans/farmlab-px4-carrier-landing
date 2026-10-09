@@ -5,9 +5,11 @@ Structural settings only, applied at start (docs/decisions.md): automatic exposu
 frame-rate drop disabled, autofocus off at infinity, 50 Hz flicker filter. No hand-set
 exposure or gain - the camera must stay a general camera. CAM_DEV is a V4L2 index or, for a
 bench test, a video file. Detections carry the capture time; the attitude is paired with
-them in the mission exactly as for the simulated camera.
+them in the mission exactly as for the simulated camera. REC=file.avi records the view
+with the detections drawn (MJPG) - it costs about half the frame rate, so for observing
+flights, not for the loop.
 """
-import os, subprocess, threading, time
+import atexit, os, subprocess, threading, time
 import cv2
 
 _FLAGS = ['auto_exposure=3', 'exposure_dynamic_framerate=0', 'power_line_frequency=1',
@@ -30,10 +32,18 @@ class Camera:
             self.cap = cv2.VideoCapture(str(dev))
         if not self.cap.isOpened():
             raise RuntimeError(f'camera {dev} did not open')
-        threading.Thread(target=self._loop, daemon=True).start()
+        self.rec, self.stop = None, False
+        self.thread = threading.Thread(target=self._loop, daemon=True); self.thread.start()
+        atexit.register(self.close)
+
+    def close(self):
+        """Stop capturing and finish the recording; safe to call twice."""
+        self.stop = True; self.thread.join(timeout=2.0)
+        if self.rec is not None:
+            self.rec.release(); self.rec = None
 
     def _loop(self):
-        while True:
+        while not self.stop:
             ok, frame = self.cap.read()
             if not ok:
                 time.sleep(0.05); continue
@@ -43,6 +53,15 @@ class Camera:
                 self.n_frames += 1
                 if det:
                     self.det, self.det_t = det, t
+            if os.environ.get('REC'):
+                if self.rec is None:
+                    h, w = frame.shape[:2]
+                    self.rec = cv2.VideoWriter(os.environ['REC'], cv2.VideoWriter_fourcc(*'MJPG'), 15, (w, h))
+                for i, (u, v, s, *_) in (det or {}).items():
+                    c = (int(frame.shape[1] / 2 + u), int(frame.shape[0] / 2 + v))
+                    cv2.circle(frame, c, int(s / 2), (0, 255, 0), 2)
+                    cv2.putText(frame, str(i), c, cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
+                self.rec.write(frame)
 
     def latest_detection(self):
         with self.lock:

@@ -397,4 +397,7 @@ if __name__ == '__main__':
         rc = main(out, yr, sg, lw)
     except KeyboardInterrupt:
         print('\n[run] stopped'); rc = 0
-    sys.stdout.flush(); os._exit(rc or 0)
+    sys.stdout.flush()
+    if HW:
+        sys.exit(rc or 0)          # a normal exit, so the camera's recording is closed
+    os._exit(rc or 0)              # the Gazebo bindings abort the interpreter at exit; skip it
