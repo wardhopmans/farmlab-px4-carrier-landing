@@ -213,7 +213,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     # move toward the nose -> fwd falls; move right -> right falls; tilt -> nothing
                     eb = geometry.quat_to_R(q).T @ e
                     rel = math.degrees((psi - geometry.yaw_of(q) + math.pi) % (2 * math.pi) - math.pi)
-                    es += f'  body fwd {eb[0]:+.2f} right {eb[1]:+.2f} down {eb[2]:+.2f}  marker dir rel. nose {rel:+6.1f} deg'
+                    es += f'  body fwd {eb[0]:+.2f} right {eb[1]:+.2f} down {eb[2]:+.2f}  heading {math.degrees(psi):6.1f} deg (rel. nose {rel:+6.1f})'
                 print(f'[obs] markers {seen:<24s} {es}{agree}', flush=True)
                 fh.flush()
         elif phase == 'connect':
