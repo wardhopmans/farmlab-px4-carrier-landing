@@ -29,10 +29,10 @@ class Camera:
             self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width); self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
             self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         else:
-            self.cap = cv2.VideoCapture(str(dev))
+            self.cap = cv2.VideoCapture(str(dev))          # a bench test from a file: paced at 30 fps like a camera
         if not self.cap.isOpened():
             raise RuntimeError(f'camera {dev} did not open')
-        self.rec, self.stop = None, False
+        self.rec, self.stop, self.paced = None, False, not str(dev).isdigit()
         self.thread = threading.Thread(target=self._loop, daemon=True); self.thread.start()
         atexit.register(self.close)
 
@@ -47,6 +47,8 @@ class Camera:
             ok, frame = self.cap.read()
             if not ok:
                 time.sleep(0.05); continue
+            if self.paced:
+                time.sleep(1 / 30)
             t = time.time()
             det = self.on_frame(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), t)
             with self.lock:

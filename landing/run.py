@@ -13,7 +13,10 @@ HW=1 flies the real vehicle: the V4L2 camera (io_real), no Gazebo, no ground tru
 carrier drive; the fix from /carrier/fix (FIX=ros) or none. The pilot owns the mode switch:
   manual    (HW, MISSION=hover|land) the pilot flies; the loop streams what it WOULD command
             so the Offboard switch is accepted and continuous; EV=1 feeds the autopilot the
-            vehicle's pose in the marker frame, which is the position it has indoors
+            vehicle's pose in the marker frame, which is the position it has indoors.
+            AUTO_OFFBOARD=1: after auto_s seconds of continuous markers the mission requests
+            Offboard itself (PX4 still refuses without a position); the pilot's switches
+            override, and the request is not repeated until the markers are lost and found again
   track     the pilot switched to Offboard: hold over the aim point (hover: for ever)
   descend   as in simulation; the autopilot's land detector disarms on the deck -> done
   Leaving Offboard on the switch returns to manual at any time.
@@ -57,6 +60,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     fb = control.Feedback(k, law, g('control.ti'), g('control.td'), g('control.tau_d'), g('control.i_max'), g('control.i_band'))
     mission = os.environ.get('MISSION', 'land')         # 'velstep' re-identifies the plant; HW: 'observe' | 'hover' | 'land'
     ev = os.environ.get('EV', '0') == '1'               # feed the autopilot the vehicle's pose in the marker frame
+    auto_s = float(os.environ.get('AUTO_OFFBOARD', '0')) and 2.0   # AUTO_OFFBOARD=1: request Offboard after 2 s of markers
+    seen_since, auto_armed, last_req = None, True, -1e9    # the rule arms itself once the markers have been away
     do_check = os.environ.get('CHECK', '1') != '0'      # CHECK=0: no ground truth touches the mission
     print(f'[run] law {law}  k {k}  ti {g("control.ti")}  td {g("control.td")}  tau_ff {tau_ff}  mission {mission}')
     v_fwd = g('carrier.speed'); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
@@ -163,6 +168,15 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 phase = 'manual'
                 u = control.law(e[:2], np.zeros(2), k, max_v=max_v) if e is not None else np.zeros(2)
                 px4.send_velocity_alt(u[0], u[1], pos[2], yaw_cmd)
+                steady = px4.armed and alt > 0.8 and e is not None and e[2] > 0.8 and px4.vel is not None and abs(px4.vel[2]) < 0.3
+                if e is None:
+                    seen_since, auto_armed = None, True            # markers gone: the rule may fire again later
+                elif seen_since is None or not steady:
+                    seen_since = t                                 # the clock runs only while hovering with markers
+                elif (auto_s and auto_armed and t - seen_since >= auto_s and not px4.offboard_active
+                      and t - last_req > 10.0):
+                    px4.offboard(); auto_armed = False; last_req = t
+                    print(f'[run] markers for {auto_s:.0f} s while hovering at {alt:.2f} m: requesting OFFBOARD', flush=True)
                 if px4.offboard_active:
                     desc = control.Descent(alt, float('inf') if mission == 'hover' else g('descent.track_s'),
                                            g('descent.rate'), g('descent.cutoff_alt'))
@@ -170,7 +184,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     print(f'[run] OFFBOARD at {alt:.2f} m: {"holding over the aim point" if mission == "hover" else "tracking, then descending"}', flush=True)
             elif phase in ('track', 'descend'):
                 if not px4.offboard_active:
-                    phase = 'manual'; fb.reset(); print('[run] pilot took over', flush=True)
+                    phase = 'manual'; fb.reset(); auto_armed = False; print('[run] pilot took over', flush=True)
                 else:
                     alt_cmd, want_closed = desc.step(t_sim, alt)
                     closed = want_closed and e is not None
