@@ -14,8 +14,8 @@ carrier drive; the fix from /carrier/fix (FIX=ros) or none. The pilot owns the m
   manual    (HW, MISSION=hover|land) the pilot flies; the loop streams what it WOULD command
             so the Offboard switch is accepted and continuous; EV=1 feeds the autopilot the
             vehicle's pose in the marker frame, which is the position it has indoors.
-            AUTO_OFFBOARD=1: after auto_s seconds of continuous markers in a steady hover with a
-            valid EKF position (without one PX4 ignores velocity setpoints and descends), the
+            AUTO_OFFBOARD=1: after auto_s seconds of continuous markers near the nadir in a steady hover
+            with a valid EKF position (without one PX4 ignores velocity setpoints and descends), the
             mission requests Offboard itself; the pilot's switches override, and the request is
             not repeated until the markers are lost and found again
   track     the pilot switched to Offboard: hold over the aim point (hover: for ever)
@@ -149,7 +149,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 # lever arm from this marker to the aim point, carrier frame -> NED
                 lever = geometry.carrier_to_ned(mk['x'] - aim[0], mk['y'] - aim[1], psi)
                 e = e - np.array([lever[0], lever[1], 0.0])
-                if new_det and px4.vel is not None:
+                if new_det and px4.vel is not None and px4.xy_valid is not False:   # a dead-reckoned velocity is not data
                     od = est.update(last_vis_t, e[:2], px4.vel, psi, used)
                 if new_det and ev:
                     # the markers as the positioning system: the vehicle's pose in the marker frame
@@ -171,7 +171,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 u = control.law(e[:2], np.zeros(2), k, max_v=max_v) if e is not None else np.zeros(2)
                 px4.send_velocity_alt(u[0], u[1], pos[2], yaw_cmd)
                 steady = (px4.armed and alt > 0.8 and e is not None and e[2] > 0.8 and px4.vel is not None
-                          and abs(px4.vel[2]) < 0.3 and px4.xy_valid)
+                          and abs(px4.vel[2]) < 0.3 and px4.xy_valid and np.hypot(e[0], e[1]) < 0.35 * e[2])
                 if e is None:
                     seen_since, auto_armed = None, True            # markers gone: the rule may fire again later
                 elif seen_since is None or not steady:
@@ -191,7 +191,12 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 else:
                     alt_cmd, want_closed = desc.step(t_sim, alt)
                     closed = want_closed and e is not None
-                    u = control.law(e[:2], vc, k, ac, tau_ff, max_v, fb, last_vis_t, dts, allow_i=(used == aim_id or not i_on_aim)) if closed else (fb.reset() or vc.copy())
+                    if closed:
+                        u = control.law(e[:2], vc, k, ac, tau_ff, max_v, fb, last_vis_t, dts, allow_i=(used == aim_id or not i_on_aim))
+                    else:   # the last carrier velocity carries the open-loop end of the descent; in a hover a lost marker means stop
+                        fb.reset(); u = vc.copy() if (phase == 'descend' or est.age(t_sim) <= est.hold_s) else np.zeros(2)
+                    if (n := float(np.hypot(u[0], u[1]))) > max_v:
+                        u *= max_v / n                                    # whatever the estimate says
                     if alt_cmd is not None:
                         px4.send_velocity_alt(u[0], u[1], -alt_cmd, yaw_cmd); u_d = 0.0
                     else:
