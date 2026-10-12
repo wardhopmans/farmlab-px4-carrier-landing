@@ -30,6 +30,7 @@ class Px4:
         self.vel = None
         self.q = None        # (w, x, y, z)
         self.armed, self.offboard_active = False, False      # from vehicle_status: who has authority
+        self.xy_valid = None   # the estimator's horizontal position and velocity are valid
         # PX4 >= 1.16 suffixes versioned messages with _v<N>: in v1.17 VehicleLocalPosition is v1,
         # VehicleAttitude v0 (no suffix); the /fmu/in topics used here carry none
         self.node.create_subscription(VehicleStatus, '/fmu/out/vehicle_status_v1', self._on_status, _QOS)
@@ -49,6 +50,7 @@ class Px4:
 
     def _on_pos(self, m):
         self.pos = (m.x, m.y, m.z); self.vel = (m.vx, m.vy, m.vz)
+        self.xy_valid = bool(m.xy_valid and m.v_xy_valid)
 
     def _on_status(self, m):
         self.armed = m.arming_state == VehicleStatus.ARMING_STATE_ARMED

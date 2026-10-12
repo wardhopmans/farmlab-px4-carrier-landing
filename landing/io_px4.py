@@ -26,6 +26,7 @@ class Px4:
         self.sys, self.comp = self.m.target_system, self.m.target_component
         for msg_id, hz in ((_M.MAVLINK_MSG_ID_LOCAL_POSITION_NED, 50),
                            (_M.MAVLINK_MSG_ID_ATTITUDE_QUATERNION, 50),
+                           (_M.MAVLINK_MSG_ID_ESTIMATOR_STATUS, 2),
                            (_M.MAVLINK_MSG_ID_HEARTBEAT, 5)):
             self.m.mav.command_long_send(self.sys, self.comp,
                                          _M.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
@@ -34,6 +35,7 @@ class Px4:
         self.vel = None
         self.q = None        # (w, x, y, z)
         self.armed, self.offboard_active = False, False      # from the heartbeat: who has authority
+        self.xy_valid = None   # the estimator fuses a horizontal position source (True) or dead-reckons (False)
         self.t0 = time.time()
 
     def poll(self):
@@ -46,6 +48,8 @@ class Px4:
                 self.pos = (msg.x, msg.y, msg.z); self.vel = (msg.vx, msg.vy, msg.vz)
             elif t == 'ATTITUDE_QUATERNION':
                 self.q = (msg.q1, msg.q2, msg.q3, msg.q4)
+            elif t == 'ESTIMATOR_STATUS':
+                self.xy_valid = bool(msg.flags & _M.ESTIMATOR_POS_HORIZ_REL)
             elif t == 'HEARTBEAT' and msg.type != _M.MAV_TYPE_GCS:
                 self.armed = bool(msg.base_mode & _M.MAV_MODE_FLAG_SAFETY_ARMED)
                 self.offboard_active = ((msg.custom_mode >> 16) & 0xFF) == 6      # PX4 main mode 6 = OFFBOARD

@@ -14,9 +14,10 @@ carrier drive; the fix from /carrier/fix (FIX=ros) or none. The pilot owns the m
   manual    (HW, MISSION=hover|land) the pilot flies; the loop streams what it WOULD command
             so the Offboard switch is accepted and continuous; EV=1 feeds the autopilot the
             vehicle's pose in the marker frame, which is the position it has indoors.
-            AUTO_OFFBOARD=1: after auto_s seconds of continuous markers the mission requests
-            Offboard itself (PX4 still refuses without a position); the pilot's switches
-            override, and the request is not repeated until the markers are lost and found again
+            AUTO_OFFBOARD=1: after auto_s seconds of continuous markers in a steady hover, with
+            the autopilot reporting a valid horizontal position (without one it would not follow
+            velocity setpoints but descend), the mission requests Offboard itself; the pilot's
+            switches override, and the request is not repeated until the markers are lost and found
   track     the pilot switched to Offboard: hold over the aim point (hover: for ever)
   descend   as in simulation; the autopilot's land detector disarms on the deck -> done
   Leaving Offboard on the switch returns to manual at any time.
@@ -32,6 +33,7 @@ from . import config, control, estimate, geometry, vision
 LINK = os.environ.get('LINK', 'ros')                        # ROS 2 is the lab's channel; MAVLink stays for the bench
 FIX = os.environ.get('FIX', 'gz')                           # 'ros': the carrier's /carrier/fix topic; 'gz': the in-process beacon model
 HW = os.environ.get('HW', '0') == '1'                       # the real vehicle: no Gazebo in the process
+EKF = {True: 'valid', False: 'INVALID', None: '?'}   # the autopilot's horizontal position, as it reports it
 if LINK == 'ros':
     from .io_px4_ros import Px4
     from . import io_ros
@@ -90,7 +92,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                  'e_n', 'e_e', 'e_d', 'vc_n', 'vc_e', 'u_n', 'u_e', 'u_d',
                  'alt', 'yaw', 'gt_dn', 'gt_de', 'gt_dd', 'gt_dyaw',
                  'gt_cn', 'gt_ce', 'gt_cd', 'gt_cyaw', 'loop_closed', 'ekf_vn', 'ekf_ve',
-                 'est_yaw', 'est_age', 'fix_n', 'fix_e'])
+                 'est_yaw', 'est_age', 'fix_n', 'fix_e', 'ekf_xy'])
 
     # What the vehicle knows about the carrier: its beacon fix - position only, sampled,
     # late and noisy - which guides the approach, and what the camera sees. Velocity
@@ -168,7 +170,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 phase = 'manual'
                 u = control.law(e[:2], np.zeros(2), k, max_v=max_v) if e is not None else np.zeros(2)
                 px4.send_velocity_alt(u[0], u[1], pos[2], yaw_cmd)
-                steady = px4.armed and alt > 0.8 and e is not None and e[2] > 0.8 and px4.vel is not None and abs(px4.vel[2]) < 0.3
+                steady = (px4.armed and alt > 0.8 and e is not None and e[2] > 0.8 and px4.vel is not None
+                          and abs(px4.vel[2]) < 0.3 and px4.xy_valid)
                 if e is None:
                     seen_since, auto_armed = None, True            # markers gone: the rule may fire again later
                 elif seen_since is None or not steady:
@@ -203,7 +206,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             if int(t) != int(t - dt):
                 seen = ', '.join(f'{i}:{last_vis[i][2]:.0f}px' for i in sorted(last_vis)) if fresh else 'none'
                 es = f'e=({e[0]:+.2f},{e[1]:+.2f},{e[2]:+.2f})' if e is not None else 'e=--'
-                print(f'[{phase:7s}] alt {alt:5.2f} m  {"OFFBOARD" if px4.offboard_active else "pilot   "}  markers {seen:<22s} {es}  u=({u[0]:+.2f},{u[1]:+.2f})', flush=True)
+                print(f'[{phase:7s}] alt {alt:5.2f} m  {"OFFBOARD" if px4.offboard_active else "pilot   "}  markers {seen:<22s} {es}  u=({u[0]:+.2f},{u[1]:+.2f})  ekf xy {EKF[px4.xy_valid]}', flush=True)
                 fh.flush()
 
         elif mission == 'observe':
@@ -228,7 +231,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     eb = geometry.quat_to_R(q).T @ e
                     rel = math.degrees((psi - geometry.yaw_of(q) + math.pi) % (2 * math.pi) - math.pi)
                     es += f'  body fwd {eb[0]:+.2f} right {eb[1]:+.2f} down {eb[2]:+.2f}  heading {math.degrees(psi):6.1f} deg (rel. nose {rel:+6.1f})'
-                print(f'[obs] markers {seen:<24s} {es}{agree}', flush=True)
+                print(f'[obs] markers {seen:<24s} {es}{agree}  ekf xy {EKF[px4.xy_valid]}', flush=True)
                 fh.flush()
         elif phase == 'connect':
             px4.send_position(pos[0], pos[1], pos[2], yaw_cmd)
@@ -366,7 +369,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             row += ([*(f'{x:.4f}' for x in gt[0]), f'{gt[1]:.4f}'] if gt else ['nan'] * 4)
         row.append(int(closed))
         row += [f'{px4.vel[0]:.3f}', f'{px4.vel[1]:.3f}'] if px4.vel else ['nan', 'nan']
-        row += [f'{psi:.4f}', f'{est.age(t_sim):.2f}', *([f'{fix[0]:.3f}', f'{fix[1]:.3f}'] if fix else ['nan', 'nan'])]
+        row += [f'{psi:.4f}', f'{est.age(t_sim):.2f}', *([f'{fix[0]:.3f}', f'{fix[1]:.3f}'] if fix else ['nan', 'nan']),
+                '' if px4.xy_valid is None else int(px4.xy_valid)]
         wr.writerow(row)
         if time.time() - t0 > float(os.environ.get('MAX_S', '400')):
             print('[run] time guard'); fh.close()
