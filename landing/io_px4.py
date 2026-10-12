@@ -21,9 +21,14 @@ class Px4:
     def __init__(self, url=None):
         url = url or os.environ.get('PX4_URL', 'udpin:0.0.0.0:14540')   # a serial device on the vehicle, e.g. /dev/ttyACM0
         self.m = mavutil.mavlink_connection(url)
-        if self.m.wait_heartbeat(timeout=60) is None:
-            raise TimeoutError(f'no MAVLink heartbeat on {url} in 60 s - on a USB link the autopilot needs SYS_USB_AUTO = 2')
-        self.sys, self.comp = self.m.target_system, self.m.target_component
+        # address the autopilot itself: the link also carries the ground station's heartbeats,
+        # forwarded by the autopilot, and a command addressed to those is dropped without a word
+        t0 = time.time(); hb = None
+        while hb is None or hb.type == _M.MAV_TYPE_GCS:
+            hb = self.m.recv_match(type='HEARTBEAT', blocking=True, timeout=max(1.0, 60 - (time.time() - t0)))
+            if hb is None:
+                raise TimeoutError(f'no MAVLink heartbeat on {url} in 60 s - on a USB link the autopilot needs SYS_USB_AUTO = 2')
+        self.sys, self.comp = hb.get_srcSystem(), hb.get_srcComponent()
         for msg_id, hz in ((_M.MAVLINK_MSG_ID_LOCAL_POSITION_NED, 50),
                            (_M.MAVLINK_MSG_ID_ATTITUDE_QUATERNION, 50),
                            (_M.MAVLINK_MSG_ID_ESTIMATOR_STATUS, 2),
@@ -36,12 +41,15 @@ class Px4:
         self.q = None        # (w, x, y, z)
         self.armed, self.offboard_active = False, False      # from the heartbeat: who has authority
         self.xy_valid = None   # the estimator fuses a horizontal position source (True) or dead-reckons (False)
+        self.asked = None      # when a mode request went out and has not been answered
         self.t0 = time.time()
 
     def poll(self):
         while True:
             msg = self.m.recv_match(blocking=False)
             if msg is None:
+                if self.asked and time.time() - self.asked > 1.5:
+                    print('[px4] no answer to the mode request: is it addressed to the autopilot?', flush=True); self.asked = None
                 return
             t = msg.get_type()
             if t == 'LOCAL_POSITION_NED':
@@ -51,7 +59,7 @@ class Px4:
             elif t == 'ESTIMATOR_STATUS':
                 self.xy_valid = bool(msg.flags & _M.ESTIMATOR_POS_HORIZ_REL)
             elif t == 'COMMAND_ACK' and msg.command == _M.MAV_CMD_DO_SET_MODE:
-                print(f'[px4] mode request {"accepted" if msg.result == 0 else f"refused ({msg.result})"}', flush=True)
+                print(f'[px4] mode request {"accepted" if msg.result == 0 else f"refused ({msg.result})"}', flush=True); self.asked = None
             elif t == 'STATUSTEXT' and msg.severity <= _M.MAV_SEVERITY_WARNING:
                 print(f'[px4] {msg.text}', flush=True)
             elif t == 'HEARTBEAT' and msg.type != _M.MAV_TYPE_GCS:
@@ -94,9 +102,10 @@ class Px4:
                                                  float(roll), float(pitch), float(yaw))   # covariance: the autopilot's own (EKF2_EV_NOISE_MD 0)
 
     def offboard(self):
-        # PX4 custom main mode 6 = OFFBOARD
+        # PX4 custom main mode 6 = OFFBOARD; the answer (or its absence) is printed by poll()
         self.m.mav.command_long_send(self.sys, self.comp, _M.MAV_CMD_DO_SET_MODE, 0,
                                      _M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, 6, 0, 0, 0, 0, 0)
+        self.asked = time.time()
 
     def land(self):
         self.m.mav.command_long_send(self.sys, self.comp, _M.MAV_CMD_NAV_LAND, 0,
