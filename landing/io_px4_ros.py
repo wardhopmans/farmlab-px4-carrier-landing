@@ -108,5 +108,8 @@ class Px4:
     def offboard(self):
         self._command(VehicleCommand.VEHICLE_CMD_DO_SET_MODE, 1.0, 6.0)     # PX4 custom main mode 6 = OFFBOARD
 
+    def hand_back(self):
+        self._command(VehicleCommand.VEHICLE_CMD_DO_SET_MODE, 1.0, 2.0)     # 2 = ALTCTL, the pilot's sticks
+
     def land(self):
         self._command(VehicleCommand.VEHICLE_CMD_NAV_LAND)

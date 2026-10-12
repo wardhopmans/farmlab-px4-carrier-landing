@@ -101,11 +101,17 @@ class Px4:
         self.m.mav.vision_position_estimate_send(int(t_s * 1e6), float(x), float(y), float(z),
                                                  float(roll), float(pitch), float(yaw))   # covariance: the autopilot's own (EKF2_EV_NOISE_MD 0)
 
-    def offboard(self):
-        # PX4 custom main mode 6 = OFFBOARD; the answer (or its absence) is printed by poll()
+    def _mode(self, main):
+        # PX4 custom main modes: 6 OFFBOARD, 2 ALTCTL; the answer (or its absence) is printed by poll()
         self.m.mav.command_long_send(self.sys, self.comp, _M.MAV_CMD_DO_SET_MODE, 0,
-                                     _M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, 6, 0, 0, 0, 0, 0)
+                                     _M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, main, 0, 0, 0, 0, 0)
         self.asked = time.time()
+
+    def offboard(self):
+        self._mode(6)
+
+    def hand_back(self):
+        self._mode(2)      # Altitude mode: the pilot's sticks
 
     def land(self):
         self.m.mav.command_long_send(self.sys, self.comp, _M.MAV_CMD_NAV_LAND, 0,

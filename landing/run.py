@@ -14,6 +14,8 @@ carrier drive; the fix from /carrier/fix (FIX=ros) or none. The pilot owns the m
   manual    (HW, MISSION=hover|land) the pilot flies; the loop streams what it WOULD command
             so the Offboard switch is accepted and continuous; EV=1 feeds the autopilot the
             vehicle's pose in the marker frame, which is the position it has indoors.
+            YAW_HOLD=1 keeps the hand-over heading in Offboard; without markers for 3 s while holding,
+            the mission hands the vehicle back to the pilot (Altitude mode).
             AUTO_OFFBOARD=1: after auto_s seconds of continuous markers near the nadir in a steady hover
             with a valid EKF position (without one PX4 ignores velocity setpoints and descends), the
             mission requests Offboard itself; the pilot's switches override, and the request is
@@ -63,7 +65,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     ev = os.environ.get('EV', '0') == '1'               # feed the autopilot the vehicle's pose in the marker frame
     auto_s = float(os.environ.get('AUTO_OFFBOARD', '0')) and 2.0   # AUTO_OFFBOARD=1: request Offboard after 2 s of markers
     track_s = float(os.environ.get('TRACK_S', g('descent.track_s')))   # hold before the descent, s
-    seen_since, auto_armed, last_req = None, True, -1e9    # the rule arms itself once the markers have been away
+    yaw_hold = os.environ.get('YAW_HOLD', '0') == '1'                   # HW: keep the heading of the hand-over instead of turning onto the deck's
+    seen_since, auto_armed, last_req, yaw_fix = None, True, -1e9, None    # the rule arms itself once the markers have been away
     do_check = os.environ.get('CHECK', '1') != '0'      # CHECK=0: no ground truth touches the mission
     print(f'[run] law {law}  k {k}  ti {g("control.ti")}  td {g("control.td")}  tau_ff {tau_ff}  mission {mission}')
     v_fwd = g('carrier.speed'); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
@@ -124,7 +127,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
         od = est.state(t_sim)                           # velocity and heading, estimated from the markers
         # heading: hold the current one while engaging offboard, then the carrier's,
         # so the skids lie along the panel instead of across it
-        yaw_cmd = geometry.yaw_of(q) if (phase == 'connect' or od is None) else od[2]
+        yaw_cmd = yaw_fix if yaw_fix is not None else geometry.yaw_of(q) if (phase == 'connect' or od is None) else od[2]
 
         # ---------------- vision: detected in the frame thread; age is in SIM time
         det, det_t = gz.latest_detection()
@@ -183,14 +186,17 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 if px4.offboard_active:
                     desc = control.Descent(alt, float('inf') if mission == 'hover' else track_s,
                                            g('descent.rate'), g('descent.cutoff_alt'))
-                    fb.reset(); phase, t_phase = 'track', time.time()
+                    fb.reset(); phase, t_phase = 'track', time.time(); yaw_fix = geometry.yaw_of(q) if yaw_hold else None
                     print(f'[run] OFFBOARD at {alt:.2f} m: {"holding over the aim point" if mission == "hover" else "tracking, then descending"}', flush=True)
             elif phase in ('track', 'descend'):
                 if not px4.offboard_active:
-                    phase = 'manual'; fb.reset(); auto_armed = False; print('[run] pilot took over', flush=True)
+                    phase = 'manual'; fb.reset(); auto_armed = False; yaw_fix = None; print('[run] pilot took over', flush=True)
                 else:
                     alt_cmd, want_closed = desc.step(t_sim, alt)
                     closed = want_closed and e is not None
+                    if phase == 'track' and e is None and est.age(t_sim) > 3.0 and t - last_req > 2.0:
+                        px4.hand_back(); last_req = t      # Offboard without markers is nobody's: back to the pilot
+                        print('[run] no markers for 3 s: handing back to the pilot (Altitude mode)', flush=True)
                     if closed:
                         u = control.law(e[:2], vc, k, ac, tau_ff, max_v, fb, last_vis_t, dts, allow_i=(used == aim_id or not i_on_aim))
                     else:   # the last carrier velocity carries the open-loop end of the descent; in a hover a lost marker means stop
