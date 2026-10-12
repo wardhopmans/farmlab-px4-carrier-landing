@@ -50,6 +50,10 @@ class Px4:
                 self.q = (msg.q1, msg.q2, msg.q3, msg.q4)
             elif t == 'ESTIMATOR_STATUS':
                 self.xy_valid = bool(msg.flags & _M.ESTIMATOR_POS_HORIZ_REL)
+            elif t == 'COMMAND_ACK' and msg.command == _M.MAV_CMD_DO_SET_MODE:
+                print(f'[px4] mode request {"accepted" if msg.result == 0 else f"refused ({msg.result})"}', flush=True)
+            elif t == 'STATUSTEXT' and msg.severity <= _M.MAV_SEVERITY_WARNING:
+                print(f'[px4] {msg.text}', flush=True)
             elif t == 'HEARTBEAT' and msg.type != _M.MAV_TYPE_GCS:
                 self.armed = bool(msg.base_mode & _M.MAV_MODE_FLAG_SAFETY_ARMED)
                 self.offboard_active = ((msg.custom_mode >> 16) & 0xFF) == 6      # PX4 main mode 6 = OFFBOARD
