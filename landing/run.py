@@ -408,7 +408,7 @@ def _rpy(q):
 
 if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else 'results/run.csv'
-    yr = float(sys.argv[2]) if len(sys.argv) > 2 else None
+    yr = float(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] != '-' else None   # carrier yaw rate, sim only
     sg = float(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3] != '-' else None   # beacon sigma, m
     lw = sys.argv[4] if len(sys.argv) > 4 else None                                 # p | pi | pid
     try:
