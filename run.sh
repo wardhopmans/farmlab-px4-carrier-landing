@@ -40,7 +40,7 @@ if [ "$LINK" = ros ]; then
   MicroXRCEAgent udp4 -p 8888 > "${OUT%.csv}_agent.log" 2>&1 &     # PX4 SITL's client connects to 127.0.0.1:8888 by itself
 fi
 
-gz sim -r -s --verbose=1 "$HERE/sim/world.sdf" > "${OUT%.csv}_gz.log" 2>&1 &
+gz sim -r -s --verbose=1 "${WORLD:-$HERE/sim/world.sdf}" > "${OUT%.csv}_gz.log" 2>&1 &
 sleep 5
 if [ "$FIX" = ros ]; then   # the carrier's beacon as a ROS 2 topic, from the simulated carrier
   ( cd "$HERE" && bash -c "source '$ROS_SETUP' && exec python3 -m ugv.beacon_node --sim" > "${OUT%.csv}_beacon.log" 2>&1 ) &

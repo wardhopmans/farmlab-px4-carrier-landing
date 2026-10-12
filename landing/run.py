@@ -58,6 +58,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     cam_xyz, skid_drop, deck_top = g('vehicle.cam_xyz'), g('vehicle.skid_drop'), g('vehicle.deck_top')
     k, max_age = g('control.k'), g('control.vision_max_age')
     max_v = float(os.environ.get('MAX_V', g('control.max_v')))   # MAX_V=0.5 for the first flights indoors
+    yaw_slew = math.radians(g('control.yaw_rate_dps'))         # the turn onto the carrier's heading, rad/s
     law = law or g('control.law'); tau_ff = g('control.tau_ff')
     i_on_aim = os.environ.get('I_ON_AIM', '1' if g('control.i_on_aim_only') else '0') == '1'
     fb = control.Feedback(k, law, g('control.ti'), g('control.td'), g('control.tau_d'), g('control.i_max'), g('control.i_band'))
@@ -104,7 +105,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     phase, t0, t_phase = 'connect', time.time(), time.time()
     last_vis, last_vis_t, used = None, -1.0, -1
     contact = None; last_frame_t = -1.0
-    check_buf = []; acquired = None; closed_in = False; t_sim_prev = None
+    check_buf = []; acquired = None; closed_in = False; t_sim_prev = None; yaw_cmd = None
 
     def truth(name, at=None):
         if HW:
@@ -125,9 +126,6 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
         t_sim = gz.sim_time()
         fix = fixsrc.fix_ned() if fixsrc else (None if HW else gz.beacon_fix_ned(*beacon))   # the carrier's position: all it sends
         od = est.state(t_sim)                           # velocity and heading, estimated from the markers
-        # heading: hold the current one while engaging offboard, then the carrier's,
-        # so the skids lie along the panel instead of across it
-        yaw_cmd = yaw_fix if yaw_fix is not None else geometry.yaw_of(q) if (phase == 'connect' or od is None) else od[2]
 
         # ---------------- vision: detected in the frame thread; age is in SIM time
         det, det_t = gz.latest_detection()
@@ -136,6 +134,14 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             last_vis, last_vis_t = det, det_t
         dts = (t_sim - t_sim_prev) if (t_sim_prev is not None and 0 < t_sim - t_sim_prev < 1) else dt
         t_sim_prev = t_sim
+        # heading: the current one until the loop closes, then turned onto the carrier's (so the
+        # skids lie along the panel) at no more than yaw_slew - the camera must decode through the turn
+        target = yaw_fix if yaw_fix is not None else od[2] if od is not None else geometry.yaw_of(q)
+        if phase in ('connect', 'manual') or yaw_cmd is None:
+            yaw_cmd = geometry.yaw_of(q)
+        else:
+            step = (target - yaw_cmd + math.pi) % (2 * math.pi) - math.pi
+            yaw_cmd = (yaw_cmd + max(-yaw_slew * dts, min(yaw_slew * dts, step)) + math.pi) % (2 * math.pi) - math.pi
         vis_age = (t_sim - last_vis_t) if last_vis is not None else 99.0
         fresh = last_vis is not None and vis_age <= max_age
         gd = truth(drone_name); gc = truth(carrier_name)
