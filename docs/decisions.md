@@ -20,6 +20,11 @@ listed at the end so they are not mistaken for decisions.
 | 2026-10-07 | The carrier's velocity and heading are estimated on board from the markers (pixel error and marker orientation); the position fix guides the approach only | the information model above; campaign 2026-10-07: P 10 / 58, PI 15 / 26, PID 7 / 30 mm, 60/60 captured |
 | 2026-10-07 | `px4_msgs` and the PX4 firmware are pinned to the same version on the simulator and on the vehicle | a mismatch fails silently over DDS |
 | 2026-10-07 | First flights are manual hovers under the net; an altitude limit below the net is enforced both in PX4 (geofence) and in the mission | safety; the net does not work above its height |
+| 2026-10-12 | Indoors the vehicle's height reference is the camera (`EKF2_HGT_REF 3`), the barometer the fallback | in the first Offboard hold the barometer reference drifted 1.3 m in 45 s while the autopilot held it perfectly; the drone sank onto the marker |
+| 2026-10-12 | The mission requests Offboard only after two seconds of markers near the nadir, in a steady hover, with the autopilot reporting a valid horizontal position; the pilot's switch overrides | without a valid position PX4 ignores velocity setpoints and descends; a hand-over at the edge of view lost the markers on the turn, twice |
+| 2026-10-12 | In Offboard without markers for three seconds the mission hands the vehicle back to the pilot (Altitude mode); in a hover a lost marker means stop; nothing commanded exceeds `MAX_V`; a dead-reckoned velocity never enters the carrier estimate | 2026-10-12 flights: a stale estimate flew the vehicle away, and a dead-reckoned velocity became a 46 m/s command on the floor |
+| 2026-10-12 | The turn onto the carrier's heading is rate-limited (`control.yaw_rate_dps`, 90°/s) and starts from the hand-over heading; `YAW_HOLD=1` keeps that heading for hover tests | an instant turn at full rate blurs the markers out, and with the heading referenced to the markers it moves the estimator's frame under the controller; 4/4 landed in the campaign configuration with the limit |
+| 2026-10-12 | MAVLink commands are addressed to the autopilot's own heartbeat, never the first heartbeat on the link | the ground station's heartbeat, forwarded over USB, was taken as the target and eight mode requests vanished without an answer |
 
 ## Open
 
@@ -27,3 +32,7 @@ listed at the end so they are not mistaken for decisions.
 - Yaw-rate feedforward to PX4 for the touchdown heading in turns (11° at touchdown today).
 - Whether the carrier's fix message also carries velocity and course (GNSS receivers do); not used while the model is position-only.
 - Camera position on the vehicle (`vehicle.cam_xyz`), the printed feet's geometry, the deck layout on the real carrier.
+- The vehicle's estimated heading disagrees with the camera's by up to 29° during fast rotations (hand-held bench test and both turn flights); mechanism unresolved, the ulogs hold it.
+- Indoors the autopilot's frame rides on the markers: its velocity is relative to the board, so the carrier estimate reads near zero while the board moves and the feedforward means something else than in simulation or under GPS.
+- Dropout persistence on hardware: the last carrier velocity flies the vehicle only through the open-loop end of the descent; whether a hover should persist too.
+- The approach turns onto the fix's course before any marker is seen, a 180° for a carrier coming head-on; holding the take-off heading until acquisition is the alternative.
