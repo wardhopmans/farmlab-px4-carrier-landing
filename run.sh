@@ -40,6 +40,12 @@ if [ "$LINK" = ros ]; then
   MicroXRCEAgent udp4 -p 8888 > "${OUT%.csv}_agent.log" 2>&1 &     # PX4 SITL's client connects to 127.0.0.1:8888 by itself
 fi
 
+# CARRIER_YAW=<rad>: the carrier's initial heading in the world (0 drives away from the vehicle,
+# 3.14159 toward it, 1.5708 across its path); written into a copy of the world next to the output
+if [ -n "${CARRIER_YAW:-}" ]; then
+  sed "s|<pose>10 -1.5 0.05 0 0 0</pose>|<pose>10 -1.5 0.05 0 0 $CARRIER_YAW</pose>|" "${WORLD:-$HERE/sim/world.sdf}" > "${OUT%.csv}_world.sdf"
+  WORLD="${OUT%.csv}_world.sdf"
+fi
 gz sim -r -s --verbose=1 "${WORLD:-$HERE/sim/world.sdf}" > "${OUT%.csv}_gz.log" 2>&1 &
 sleep 5
 if [ "$FIX" = ros ]; then   # the carrier's beacon as a ROS 2 topic, from the simulated carrier
