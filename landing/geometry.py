@@ -6,11 +6,13 @@ carried the mismatch as a documented latent bug; working in one frame removes it
 
 Range comes from the marker's APPARENT SIZE, not from altitude:
 
-    R = fx * marker_size / apparent_px
+    depth = fx * marker_size / apparent_px
 
-so there is no altitude datum to get wrong. The marker centre is then R along the
-unit ray through its pixel, rotated into NED by the vehicle attitude - no ground
-plane assumption either.
+so there is no altitude datum to get wrong. A flat marker's pixel size gives its depth
+along the optical axis, the same for every marker on the deck plane wherever it sits in
+the image; the marker centre is the ray through its pixel scaled to that depth, rotated
+into NED by the vehicle attitude. Scaling the ray to the depth as if it were a slant
+range put off-axis markers short by the cosine of their angle, 7 % on a 33 cm lever arm.
 
 CAMERA FRAME, DERIVED FROM THE SDF - VERIFY ON THE FIRST FLIGHT.
 mono_cam is included at pitch +1.5707 with roll and yaw zero. Gazebo's camera
@@ -52,8 +54,9 @@ def marker_offset_ned(u, v, apparent_px, q, fx, marker_size, cam_xyz):
     `down` is the camera-independent height above the marker, useful as a check.
     """
     R = quat_to_R(q)
-    rng = fx * marker_size / apparent_px
-    p_cam = rng * (R @ ray_body(u, v, fx))            # marker rel. camera, NED
+    depth = fx * marker_size / apparent_px            # a flat marker's pixel size gives its depth along the optical
+    d = ray_body(u, v, fx)                            # axis, not its slant range: an off-axis marker placed at the
+    p_cam = R @ (d / d[2] * depth)                    # slant range sat short by cos(angle), 7 % on a 33 cm lever arm
     cam_rel_body = R @ np.asarray(cam_xyz, float)     # camera position, body FRD
     return cam_rel_body + p_cam
 
