@@ -14,6 +14,7 @@ import os, sys, threading
 from collections import deque
 import numpy as np
 import rclpy
+from rclpy.time import Time
 from rclpy.node import Node
 from geometry_msgs.msg import PointStamped
 
@@ -44,7 +45,7 @@ class SimBeacon:
                 return None
             t_now = self.hist[-1][0]
             old = [h for h in self.hist if h[0] <= t_now - latency]
-            return (old[-1] if old else self.hist[0])[1:]
+            return old[-1] if old else self.hist[0]            # (simulation time, n, e, d)
 
 
 def main():
@@ -60,16 +61,18 @@ def main():
     node = Node('carrier_beacon')
     pub = node.create_publisher(PointStamped, '/carrier/fix', 10)
 
+    last = [None]
     def tick():
-        p = src.at(latency)
-        if p is None:
-            return
-        msg = PointStamped(); msg.header.stamp = node.get_clock().now().to_msg(); msg.header.frame_id = 'local_ned'
+        s = src.at(latency)
+        if s is None or (last[0] is not None and s[0] - last[0] < 1.0 / rate - 1e-3):
+            return          # the stream runs on the simulation's clock, stamped with it: a slow simulation keeps the rate
+        last[0] = s[0]; p = s[1:]
+        msg = PointStamped(); msg.header.stamp = Time(seconds=s[0]).to_msg(); msg.header.frame_id = 'local_ned'
         noise = rng.normal(0.0, sigma, 2) if sigma > 0 else (0.0, 0.0)
         msg.point.x, msg.point.y, msg.point.z = float(p[0] + noise[0]), float(p[1] + noise[1]), float(p[2])
         pub.publish(msg)
 
-    node.create_timer(1.0 / rate, tick)
+    node.create_timer(0.5 / rate, tick)
     print(f'[beacon] /carrier/fix from the simulated carrier: sigma {sigma} m, {rate} Hz, latency {latency} s', flush=True)
     rclpy.spin(node)
 
