@@ -69,6 +69,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     yaw_hold = os.environ.get('YAW_HOLD', '0') == '1'                   # HW: keep the heading of the hand-over instead of turning onto the deck's
     ff = os.environ.get('FF', '1')      # feedforward: 1 the marker estimate, 0 none, fix the beacon fix's velocity, gated the estimate with its guards
     seen_since, auto_armed, last_req, yaw_fix = None, True, -1e9, None    # the rule arms itself once the markers have been away
+    last_ed = float('inf')                                 # HW: the camera's height above the deck at the last detection
     do_check = os.environ.get('CHECK', '1') != '0'      # CHECK=0: no ground truth touches the mission
     print(f'[run] law {law}  k {k}  ti {g("control.ti")}  td {g("control.td")}  tau_ff {tau_ff}  mission {mission}')
     v_fwd = g('carrier.speed'); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
@@ -162,6 +163,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 # lever arm from this marker to the aim point, carrier frame -> NED
                 lever = geometry.carrier_to_ned(mk['x'] - aim[0], mk['y'] - aim[1], psi)
                 e = e - np.array([lever[0], lever[1], 0.0])
+                last_ed = e[2]
                 if new_det and px4.vel is not None and px4.xy_valid is not False:   # a dead-reckoned velocity is not data
                     od = est.update(last_vis_t, e[:2], px4.vel, psi, used)
                 if new_det and ev:
@@ -220,6 +222,10 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                         u_d = desc.rate; px4.send_velocity(u[0], u[1], u_d, yaw_cmd)
                     if phase == 'track' and alt_cmd is None:
                         phase = 'descend'; print(f'[run] descending at {desc.rate} m/s', flush=True)
+                    if (phase == 'descend' and e is None and est.age(t_sim) > 1.5 and last_ed < 0.35 and alt < 0.5
+                            and px4.armed and t - last_req > 2.0):
+                        px4.disarm(); last_req = t     # on the deck: the markers left the frame at leg height and the height stalled
+                        print(f'[run] on the deck (markers gone at {last_ed:.2f} m, height {alt:.2f} m): disarming', flush=True)
                     if phase == 'descend' and not px4.armed:
                         print(f'[run] TOUCHDOWN: the autopilot disarmed on the deck at alt {alt:.2f} m', flush=True)
                         with open(out[:-4] + '_contact.json', 'w') as cf:

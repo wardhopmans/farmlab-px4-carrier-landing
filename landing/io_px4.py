@@ -113,6 +113,10 @@ class Px4:
     def hand_back(self):
         self._mode(2)      # Altitude mode: the pilot's sticks
 
+    def disarm(self):
+        # on the deck: the land detector cannot see 'no movement' once the markers are gone indoors
+        self.m.mav.command_long_send(self.sys, self.comp, _M.MAV_CMD_COMPONENT_ARM_DISARM, 0, 0, 21196, 0, 0, 0, 0, 0)
+
     def land(self):
         self.m.mav.command_long_send(self.sys, self.comp, _M.MAV_CMD_NAV_LAND, 0,
                                      0, 0, 0, 0, 0, 0, 0)

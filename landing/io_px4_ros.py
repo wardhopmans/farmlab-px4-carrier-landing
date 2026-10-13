@@ -111,5 +111,8 @@ class Px4:
     def hand_back(self):
         self._command(VehicleCommand.VEHICLE_CMD_DO_SET_MODE, 1.0, 2.0)     # 2 = ALTCTL, the pilot's sticks
 
+    def disarm(self):
+        self._command(VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM, 0.0, 21196.0)   # forced: on the deck
+
     def land(self):
         self._command(VehicleCommand.VEHICLE_CMD_NAV_LAND)
