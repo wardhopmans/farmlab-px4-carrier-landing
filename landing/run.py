@@ -66,6 +66,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     ev = os.environ.get('EV', '0') == '1'               # feed the autopilot the vehicle's pose in the marker frame
     auto_s = float(os.environ.get('AUTO_OFFBOARD', '0')) and 2.0   # AUTO_OFFBOARD=1: request Offboard after 2 s of markers
     track_s = float(os.environ.get('TRACK_S', g('descent.track_s')))   # hold before the descent, s
+    cutoff = float(os.environ.get('CUTOFF', g('descent.cutoff_alt')))  # below it the loop is open; the lab lens decodes lower than the simulated one
     yaw_hold = os.environ.get('YAW_HOLD', '0') == '1'                   # HW: keep the heading of the hand-over instead of turning onto the deck's
     ff = os.environ.get('FF', '1')      # feedforward: 1 the marker estimate, 0 none, fix the beacon fix's velocity, gated the estimate with its guards
     seen_since, auto_armed, last_req, yaw_fix = None, True, -1e9, None    # the rule arms itself once the markers have been away
@@ -90,8 +91,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     px4 = Px4()
     fixsrc = io_ros.CarrierFix() if FIX == 'ros' else None       # the carrier's fix over ROS 2, or the sim's in-process model
     state = io_ros.StatePub() if LINK == 'ros' else None         # the landing's state, for anyone listening
-    desc = control.Descent(g('descent.hover_alt'), track_s,
-                           g('descent.rate'), g('descent.cutoff_alt'))
+    desc = control.Descent(g('descent.hover_alt'), track_s, g('descent.rate'), cutoff)
 
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     fh = open(out, 'w', newline=''); wr = csv.writer(fh)
@@ -197,8 +197,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     px4.offboard(); auto_armed = False; last_req = t
                     print(f'[run] markers for {auto_s:.0f} s while hovering at {alt:.2f} m: requesting OFFBOARD', flush=True)
                 if px4.offboard_active:
-                    desc = control.Descent(alt, float('inf') if mission == 'hover' else track_s,
-                                           g('descent.rate'), g('descent.cutoff_alt'))
+                    desc = control.Descent(alt, float('inf') if mission == 'hover' else track_s, g('descent.rate'), cutoff)
                     fb.reset(); phase, t_phase = 'track', time.time(); yaw_fix = geometry.yaw_of(q) if yaw_hold else None
                     print(f'[run] OFFBOARD at {alt:.2f} m: {"holding over the aim point" if mission == "hover" else "tracking, then descending"}', flush=True)
             elif phase in ('track', 'descend'):
