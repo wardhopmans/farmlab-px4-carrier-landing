@@ -11,7 +11,10 @@ filtered with tau_v; a switch of marker, or a gap longer than hold_s, restarts t
 difference without restarting the estimate. When the vehicle tracks perfectly, e and
 its rate are zero and v_c equals the drone's own EKF velocity, as it should. The last
 estimate persists through a dropout - the feedforward is what flies the vehicle while
-vision is away.
+vision is away. robust=True (FF=gated) adds two guards: a rate faster than v_max is a
+transient and is not filtered in, and across a gap the carrier velocity is kept rather
+than the old rate, so the estimate does not resume as the new drone velocity plus a rate
+measured against the old one.
 """
 import math
 import numpy as np
@@ -22,21 +25,25 @@ def _wrap(a):
 
 
 class Carrier:
-    def __init__(self, tau_v, hold_s):
-        self.tau_v, self.hold_s = tau_v, hold_s
+    def __init__(self, tau_v, hold_s, robust=False, v_max=1.5):
+        self.tau_v, self.hold_s, self.robust, self.v_max = tau_v, hold_s, robust, v_max
         self.t, self.e, self.marker = None, None, None
         self.de, self.v, self.psi = np.zeros(2), np.zeros(2), None
 
     def update(self, t, e, v_drone, psi, marker):
         """A new detection at time t: offset e (NED, m), the drone's EKF velocity, deck heading."""
-        e = np.asarray(e, float)
+        e = np.asarray(e, float); v_drone = np.asarray(v_drone, float)[:2]
         a = 1.0
         if self.t is not None and marker == self.marker and 0 < t - self.t <= self.hold_s:
             dt = t - self.t
             a = dt / (self.tau_v + dt)
-            self.de += a * ((e - self.e) / dt - self.de)
+            rate = (e - self.e) / dt
+            if not (self.robust and np.linalg.norm(rate) > self.v_max):
+                self.de += a * (rate - self.de)
+        elif self.robust and self.t is not None:
+            self.de = self.v - v_drone
         self.t, self.e, self.marker = t, e, marker
-        self.v = np.asarray(v_drone, float)[:2] + self.de
+        self.v = v_drone + self.de
         self.psi = psi if self.psi is None else _wrap(self.psi + a * _wrap(psi - self.psi))
         return self.state(t)
 

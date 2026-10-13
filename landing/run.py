@@ -67,6 +67,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     auto_s = float(os.environ.get('AUTO_OFFBOARD', '0')) and 2.0   # AUTO_OFFBOARD=1: request Offboard after 2 s of markers
     track_s = float(os.environ.get('TRACK_S', g('descent.track_s')))   # hold before the descent, s
     yaw_hold = os.environ.get('YAW_HOLD', '0') == '1'                   # HW: keep the heading of the hand-over instead of turning onto the deck's
+    ff = os.environ.get('FF', '1')      # feedforward: 1 the marker estimate, 0 none, fix the beacon fix's velocity, gated the estimate with its guards
     seen_since, auto_armed, last_req, yaw_fix = None, True, -1e9, None    # the rule arms itself once the markers have been away
     do_check = os.environ.get('CHECK', '1') != '0'      # CHECK=0: no ground truth touches the mission
     print(f'[run] law {law}  k {k}  ti {g("control.ti")}  td {g("control.td")}  tau_ff {tau_ff}  mission {mission}')
@@ -76,7 +77,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
               float(os.environ.get('BEACON_LATENCY_S', g('beacon.latency_s'))))
     switch_dist, switch_px, acq_timeout = g('beacon.switch_dist_m'), g('beacon.switch_px'), g('beacon.acquire_timeout_s')
     cluster = (float(np.mean([m['x'] for m in markers.values()])), float(np.mean([m['y'] for m in markers.values()])))  # where the markers sit, carrier frame
-    est = estimate.Carrier(g('estimate.tau_v'), g('estimate.hold_s')); fixv = estimate.Fix(1.0)
+    est = estimate.Carrier(g('estimate.tau_v'), g('estimate.hold_s'), ff == 'gated', g('estimate.v_max')); fixv = estimate.Fix(1.0)
+    vf = np.zeros(2)                                       # the fix's own motion, differenced on board
     print(f'[run] beacon: sigma {beacon[0]} m, {beacon[1]} Hz, latency {beacon[2]} s; camera takes over within {switch_dist} m of the fix')
     dt = 1.0 / g('sim.rate_hz')
     drone_name, carrier_name = g('sim.drone_model'), g('sim.carrier_model')
@@ -126,6 +128,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
         t_sim = gz.sim_time()
         fix = fixsrc.fix_ned() if fixsrc else (None if HW else gz.beacon_fix_ned(*beacon))   # the carrier's position: all it sends
         od = est.state(t_sim)                           # velocity and heading, estimated from the markers
+        if fix is not None:
+            vf = fixv.update(fixsrc.fix_time() if fixsrc else gz.fix[0], fix[0], fix[1])
 
         # ---------------- vision: detected in the frame thread; age is in SIM time
         det, det_t = gz.latest_detection()
@@ -165,8 +169,9 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     xm, ym, zm, yawm = geometry.pose_in_marker_frame(e, psi, geometry.yaw_of(q))
                     roll, pitch, _ = geometry.rpy_of(q)
                     px4.send_vision(xm, ym, zm, roll, pitch, yawm, last_vis_t)
-        vc = np.array([od[0], od[1]]) if (od is not None and phase in ('track', 'descend', 'done')) \
-            else np.zeros(2)
+        vc = np.zeros(2)
+        if phase in ('track', 'descend', 'done') and ff != '0':
+            vc = vf.copy() if ff == 'fix' else (np.array([od[0], od[1]]) if od is not None else np.zeros(2))
         ac = control.centripetal_ned(od[0], od[1], od[3]) if od is not None else None
 
         u = np.zeros(2); u_d = 0.0; closed = False
@@ -274,8 +279,6 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             # within switch_dist of the fix, the camera takes over and the fix is not used again.
             HW or gz.drive(v_fwd, w)
             if fix is not None:
-                t_fix = fixsrc.fix_time() if fixsrc else gz.fix[0]
-                vf = fixv.update(t_fix, fix[0], fix[1])              # the fix's own motion, differenced on board
                 lead = np.zeros(2)
                 if np.hypot(vf[0], vf[1]) > 0.2:                     # moving: its course gives the heading, so aim
                     yaw_cmd = math.atan2(vf[1], vf[0])                # at the marker cluster, not the beacon, aligned

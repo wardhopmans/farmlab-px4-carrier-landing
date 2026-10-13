@@ -38,6 +38,7 @@ beacon:                 # what the carrier SENDS: its position, nothing else. GN
 estimate:               # carrier velocity from the pixel error: v_c = v_drone + de/dt
   tau_v: 0.3            # CHOSEN    s, first-order filter on the error rate and the heading
   hold_s: 0.5           # CHOSEN    s, longest gap a rate is differenced across
+  v_max: 1.5            # CHOSEN    m/s; FF=gated: an offset rate faster than any carrier is a transient, not data
 
 descent:
   hover_alt: 2.5        # CHOSEN    m; the 150 mm marker is 56 px here, the 50 mm one 19 (floor ~18)
