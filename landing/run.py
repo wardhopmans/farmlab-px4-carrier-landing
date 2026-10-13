@@ -68,12 +68,15 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     track_s = float(os.environ.get('TRACK_S', g('descent.track_s')))   # hold before the descent, s
     cutoff = float(os.environ.get('CUTOFF', g('descent.cutoff_alt')))  # below it the loop is open; the lab lens decodes lower than the simulated one
     yaw_hold = os.environ.get('YAW_HOLD', '0') == '1'                   # HW: keep the heading of the hand-over instead of turning onto the deck's
-    ff = os.environ.get('FF', '1')      # feedforward: 1 the marker estimate, 0 none, fix the beacon fix's velocity, gated the estimate with its guards
+    ff = os.environ.get('FF', '0' if HW else '1')   # feedforward: 1 the marker estimate, 0 none (the vehicle's default indoors, where the
+    # autopilot's frame rides on the markers and the estimate can only add its lag), fix the beacon fix's velocity, gated
     seen_since, auto_armed, last_req, yaw_fix = None, True, -1e9, None    # the rule arms itself once the markers have been away
     last_ed = float('inf')                                 # HW: the camera's height above the deck at the last detection
+    u_last, t_loss, u_hold, alt_loss = np.zeros(2), None, None, None
+    blank = float(os.environ.get('BLANK_BELOW', '0'))      # test only: drop every detection while the vehicle is below this altitude
     do_check = os.environ.get('CHECK', '1') != '0'      # CHECK=0: no ground truth touches the mission
     print(f'[run] law {law}  k {k}  ti {g("control.ti")}  td {g("control.td")}  tau_ff {tau_ff}  mission {mission}')
-    v_fwd = g('carrier.speed'); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
+    v_fwd = float(os.environ.get('SPEED', g('carrier.speed'))); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
     beacon = (beacon_sigma if beacon_sigma is not None else float(os.environ.get('BEACON_SIGMA_M', g('beacon.sigma_m'))),
               float(os.environ.get('BEACON_RATE_HZ', g('beacon.rate_hz'))),
               float(os.environ.get('BEACON_LATENCY_S', g('beacon.latency_s'))))
@@ -151,30 +154,44 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
         fresh = last_vis is not None and vis_age <= max_age
         gd = truth(drone_name); gc = truth(carrier_name)
         e, used, psi = None, -1, float('nan')
-        if fresh:
-            # the aim marker first, then the others - but a marker near its decode floor yields to a
-            # bigger one; a marginal decode is taken only when nothing better is in view
-            used = next((i for i in order if i in last_vis and last_vis[i][2] >= switch_px),
-                        next((i for i in order if i in last_vis), -1))
-            if used >= 0:
-                mk = markers[used]; u_px, v_px, s_px, up_u, up_v = last_vis[used]
-                psi = geometry.marker_heading_ned(u_px, v_px, up_u, up_v, q, fx)    # the deck's heading, from the marker
-                e = geometry.marker_offset_ned(u_px, v_px, s_px, q, fx, mk['size'], cam_xyz)
-                # lever arm from this marker to the aim point, carrier frame -> NED
-                lever = geometry.carrier_to_ned(mk['x'] - aim[0], mk['y'] - aim[1], psi)
-                e = e - np.array([lever[0], lever[1], 0.0])
-                last_ed = e[2]
-                if new_det and px4.vel is not None and px4.xy_valid is not False:   # a dead-reckoned velocity is not data
-                    od = est.update(last_vis_t, e[:2], px4.vel, psi, used)
-                if new_det and ev:
-                    # the markers as the positioning system: the vehicle's pose in the marker frame
-                    xm, ym, zm, yawm = geometry.pose_in_marker_frame(e, psi, geometry.yaw_of(q))
-                    roll, pitch, _ = geometry.rpy_of(q)
-                    px4.send_vision(xm, ym, zm, roll, pitch, yawm, last_vis_t)
+        seen = {i: d for i, d in (last_vis or {}).items() if i in markers}   # a decode of an id not on the deck is noise
+        if blank and phase == 'descend' and alt < blank:
+            seen = {}
+        if fresh and seen:
+            # every marker in view estimates the aim point through its own lever arm; the estimates
+            # are fused by pixel size squared, so a big marker outweighs a small one near its decode
+            # floor, and a marker entering or leaving the frame moves the estimate gradually, never in a step
+            used = max(seen, key=lambda i: seen[i][2])                      # the best-decoded one, for the log
+            ws, es, cs, ss = [], [], 0.0, 0.0
+            for i, (u_px, v_px, s_px, up_u, up_v) in seen.items():
+                mk = markers[i]
+                ps = geometry.marker_heading_ned(u_px, v_px, up_u, up_v, q, fx)     # the deck's heading, from this marker
+                lv = geometry.carrier_to_ned(mk['x'] - aim[0], mk['y'] - aim[1], ps)
+                es.append(geometry.marker_offset_ned(u_px, v_px, s_px, q, fx, mk['size'], cam_xyz) - np.array([lv[0], lv[1], 0.0]))
+                ws.append(s_px ** 2); cs += ws[-1] * math.cos(ps); ss += ws[-1] * math.sin(ps)
+            e = np.average(es, axis=0, weights=ws); psi = math.atan2(ss, cs)
+            last_ed = e[2]
+            if new_det and px4.vel is not None and px4.xy_valid is not False:   # a dead-reckoned velocity is not data
+                od = est.update(last_vis_t, e[:2], px4.vel, psi, 0)              # one fused source: no restart on a switch
+            if new_det and ev:
+                # the markers as the positioning system: the vehicle's pose in the marker frame
+                xm, ym, zm, yawm = geometry.pose_in_marker_frame(e, psi, geometry.yaw_of(q))
+                roll, pitch, _ = geometry.rpy_of(q)
+                px4.send_vision(xm, ym, zm, roll, pitch, yawm, last_vis_t)
         vc = np.zeros(2)
         if phase in ('track', 'descend', 'done') and ff != '0':
             vc = vf.copy() if ff == 'fix' else (np.array([od[0], od[1]]) if od is not None else np.zeros(2))
         ac = control.centripetal_ned(od[0], od[1], od[3]) if od is not None else None
+        # while the markers are away in a descent: the carrier estimate carries the vehicle when the
+        # feedforward is on; with it off, the last closed-loop command plus the exit rate measured over
+        # the last detections, the marker's velocity relative to the vehicle, carries it for 2.5 s.
+        # Lost with time in hand (camera higher than 0.5 m) the vehicle climbs for a bigger marker.
+        if e is not None:
+            t_loss = None
+        elif t_loss is None:
+            t_loss, alt_loss = t_sim, alt; u_hold = u_last + (est.de if ff == '0' else 0.0)
+        blind = None if t_loss is None else t_sim - t_loss
+        look = blind is not None and last_ed > 0.5 and 1.0 < blind <= 4.0 and alt < alt_loss + 1.0   # then the descent resumes
 
         u = np.zeros(2); u_d = 0.0; closed = False
 
@@ -210,15 +227,20 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                         px4.hand_back(); last_req = t      # Offboard without markers is nobody's: back to the pilot
                         print('[run] no markers for 3 s: handing back to the pilot (Altitude mode)', flush=True)
                     if closed:
-                        u = control.law(e[:2], vc, k, ac, tau_ff, max_v, fb, last_vis_t, dts, allow_i=(used == aim_id or not i_on_aim))
+                        u = control.law(e[:2], vc, k, ac, tau_ff, max_v, fb, last_vis_t, dts, allow_i=(aim_id in last_vis or not i_on_aim)); u_last = u.copy()
                     else:   # the last carrier velocity carries the open-loop end of the descent; in a hover a lost marker means stop
                         fb.reset(); u = vc.copy() if (phase == 'descend' or est.age(t_sim) <= est.hold_s) else np.zeros(2)
+                        if phase == 'descend' and blind is not None and (blind <= 2.5 or look):
+                            u = u_hold.copy()                     # and through the climb, so the deck is not left behind
+                        if phase == 'descend' and blind is not None and blind > 4.0 and t - last_req > 2.0:
+                            px4.hand_back(); last_req = t
+                            print('[run] no markers for 4 s in the descent: handing back to the pilot (Altitude mode)', flush=True)
                     if (n := float(np.hypot(u[0], u[1]))) > max_v:
                         u *= max_v / n                                    # whatever the estimate says
                     if alt_cmd is not None:
                         px4.send_velocity_alt(u[0], u[1], -alt_cmd, yaw_cmd); u_d = 0.0
                     else:
-                        u_d = desc.rate; px4.send_velocity(u[0], u[1], u_d, yaw_cmd)
+                        u_d = -0.3 if (phase == 'descend' and look) else desc.rate; px4.send_velocity(u[0], u[1], u_d, yaw_cmd)
                     if phase == 'track' and alt_cmd is None:
                         phase = 'descend'; print(f'[run] descending at {desc.rate} m/s', flush=True)
                     if (phase == 'descend' and e is None and est.age(t_sim) > 1.5 and last_ed < 0.35 and alt < 0.5
@@ -351,13 +373,13 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             alt_cmd, want_closed = desc.step(t_sim, alt)      # simulation time: 15 s of track is 15 s
             closed = want_closed and e is not None
             if closed:
-                u = control.law(e[:2], vc, k, ac, tau_ff, max_v, fb, last_vis_t, dts, allow_i=(used == aim_id or not i_on_aim))
+                u = control.law(e[:2], vc, k, ac, tau_ff, max_v, fb, last_vis_t, dts, allow_i=(aim_id in last_vis or not i_on_aim)); u_last = u.copy()
             else:
-                fb.reset(); u = vc.copy()
+                fb.reset(); u = u_hold.copy() if (phase == 'descend' and blind is not None and (blind <= 2.5 or look)) else vc.copy()
             if alt_cmd is not None:                   # hold altitude (track, or vision lost above cutoff)
                 px4.send_velocity_alt(u[0], u[1], -alt_cmd, yaw_cmd); u_d = 0.0
             else:
-                u_d = desc.rate; px4.send_velocity(u[0], u[1], u_d, yaw_cmd)
+                u_d = -0.3 if (phase == 'descend' and look) else desc.rate; px4.send_velocity(u[0], u[1], u_d, yaw_cmd)
             if phase == 'track' and alt_cmd is None:
                 phase = 'descend'; print(f'[run] descending at {desc.rate} m/s')
             # geometric touchdown: skid underside reaches the deck surface
