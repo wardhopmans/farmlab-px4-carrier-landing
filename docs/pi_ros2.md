@@ -19,6 +19,15 @@ once, then log in again):
 
     python3 -m ugv.lock_node --port /dev/ttyUSB0 --auto
 
+or the ESP32 on the hotspot (power bank, no cable), from any machine on it, the drone Pi included,
+with the address the firmware prints at boot:
+
+    python3 -m ugv.lock_node --udp 172.20.10.11:4210 --auto
+
+Without the drone, the chain is exercised by publishing its phase by hand:
+
+    ros2 topic pub --once /landing/phase std_msgs/msg/String "{data: touchdown}"
+
 Drone Pi, the landing as usual plus its state on ROS 2:
 
     STATE=ros N=1; TRACK_S=20 ... python3 -m landing.run results/land/l$N.csv 0 - pid
