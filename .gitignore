@@ -1,3 +1,4 @@
 results/
 __pycache__/
 *.pyc
+ugv/lock_firmware/wifi_secrets.h

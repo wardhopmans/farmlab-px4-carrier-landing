@@ -7,9 +7,9 @@
 #include <WiFi.h>
 #include <WiFiUdp.h>
 
+#include "wifi_secrets.h"                   // WIFI_SSID and WIFI_PASS: your copy of wifi_secrets.example.h, never committed
+
 // ---------------- configuration ----------------
-const char* WIFI_SSID = "your-hotspot";
-const char* WIFI_PASS = "your-password";
 const int   UDP_PORT  = 4210;
 
 const int PIN_STEP[2] = {16, 18}, PIN_DIR[2] = {17, 19}, PIN_END[2] = {22, 23};
