@@ -34,6 +34,7 @@ listed at the end so they are not mistaken for decisions.
 | 2026-10-13 | On the vehicle the descent has no open-loop height (`CUTOFF` 0): closed on the camera to the last decode | the 0.45 m was the simulated lens's floor; the C920 decodes to 0.27 m and the last 6 cm are the legs |
 | 2026-10-13 | A lost marker in the descent is flown through on the measured exit rate for 2.5 s; lost with the camera above 0.5 m the vehicle climbs for a bigger marker for 3 s, drifting at that rate; on the vehicle four seconds without a marker hands back to the pilot | the last half metre on a moving board is the window that matters; simulated on a 0.25 m/s carrier with the feedforward off: blanked below the last half metre 4 and 9 mm, the climb re-acquires at 2 cm |
 | 2026-10-13 | First landing on a moving board on the vehicle (l6): hand-over at 1.9 m, 20 s following within 18 cm, descent within 11 cm, last decode 0.26 m, the Pi's disarm | feedback on the relative error alone, the autopilot's velocity loop matching the board |
+| 2026-10-15 | The carrier's lock bars: an ESP32 runs the step timing of two TMC2209/NEMA 17 drives and takes `home`, `close`, `open` over USB serial; the carrier Pi's ROS 2 node (`ugv/lock_node.py`) bridges it as services and a state topic, and closes on the drone's touchdown report (`/landing/phase`); a deck contact switch is to be the second condition | ROS 2 is the channel between the vehicles; the ESP32 stays a serial device so the firmware needs no ROS 2 toolchain; the drone's own contact declaration exists since 13 October |
 
 ## Open
 

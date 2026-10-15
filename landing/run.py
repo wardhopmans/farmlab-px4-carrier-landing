@@ -93,7 +93,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     gz = Camera(g('camera.width'), g('camera.height'), on_frame) if HW else Gz(g('sim.world'), drone_name, carrier_name, on_frame=on_frame)
     px4 = Px4()
     fixsrc = io_ros.CarrierFix() if FIX == 'ros' else None       # the carrier's fix over ROS 2, or the sim's in-process model
-    state = io_ros.StatePub() if LINK == 'ros' else None         # the landing's state, for anyone listening
+    state = io_ros.StatePub() if (LINK == 'ros' or os.environ.get('STATE') == 'ros') else None   # the landing's state, for anyone listening
     desc = control.Descent(g('descent.hover_alt'), track_s, g('descent.rate'), cutoff)
 
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
@@ -249,6 +249,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                         print(f'[run] on the deck (markers gone at {last_ed:.2f} m, height {alt:.2f} m): disarming', flush=True)
                     if phase == 'descend' and not px4.armed:
                         print(f'[run] TOUCHDOWN: the autopilot disarmed on the deck at alt {alt:.2f} m', flush=True)
+                        state and state.publish('touchdown', od, e)      # the carrier's lock listens for this
                         with open(out[:-4] + '_contact.json', 'w') as cf:
                             json.dump({'hw': True, 'miss': False, 'alt_at_disarm': alt, 'acquired': acquired}, cf, indent=1)
                         fh.close(); return 0
