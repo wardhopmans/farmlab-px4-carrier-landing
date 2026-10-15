@@ -5,9 +5,11 @@
 
 Services (std_srvs/Trigger): /carrier/lock/home, /carrier/lock/close, /carrier/lock/open.
 Topic /carrier/lock/state (String): the firmware's answer to `?`, twice a second.
---auto: close when the landing's phase (/landing/phase) reports touchdown, the drone's own
-declaration of contact; a deck contact switch is to become the second condition. With several
-vehicles the topics carry namespaces and the first claimant owns the lock until it opens.
+--auto: close once when the landing's phase (/landing/phase) reports touchdown, the drone's own
+declaration of contact, and open once when it reports takeoff, the drone armed and spinning while
+still held; a deck contact switch is to become the second condition for closing. Only the
+transition counts: repeats of a phase do nothing. With several vehicles the topics carry
+namespaces and the first claimant owns the lock until it opens.
 """
 import argparse, sys, threading, time
 import rclpy
@@ -42,9 +44,14 @@ class Lock(Node):
         return rs
 
     def on_phase(self, m):
-        if self.auto and m.data == 'touchdown' and not self.closed:
+        if not self.auto:
+            return
+        if m.data in ('touchdown', 'done') and not self.closed:
             self.get_logger().info('touchdown reported: closing the bars')
             self.closed = self.send('close') != 'unknown command'
+        elif m.data == 'takeoff' and self.closed:
+            self.get_logger().info('takeoff reported: opening the bars')
+            self.closed = self.send('open') == 'unknown command'
 
     def poll(self):
         self.state.publish(String(data=self.send('?')))
