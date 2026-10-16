@@ -44,7 +44,8 @@ descent:
   hover_alt: 2.5        # CHOSEN    m; the 150 mm marker is 56 px here, the 50 mm one 19 (floor ~18)
   track_s: 15.0         # CHOSEN    settle at hover before descending, s
   rate: 0.25            # CHOSEN    m/s
-  cutoff_alt: 0.45      # MEASURED  lowest altitude the marker still decodes; below it the loop is open
+  cutoff_alt: 0.45      # MEASURED  the simulated lens's decode floor; below it the loop is open. The vehicle flies
+                        #           with none (CUTOFF 0, the HW default): the C920 decodes the 50 mm marker to 0.27 m
 
 carrier:                # stock r1_rover diff-drive: cmd on /r1/cmd_vel, odometry on /r1/odom
   start_enu: [10.0, -1.5]   # MEASURED  must equal the carrier pose in sim/world.sdf

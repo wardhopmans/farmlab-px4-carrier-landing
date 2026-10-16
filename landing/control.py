@@ -1,11 +1,13 @@
 """The control law. This file is the thesis; everything else is plumbing.
 
-    u = v_c + k * e           horizontal, NED
-    v_z = descent rate        once tracking has settled; loop open below cutoff
+    u = v_c + fb(e)           horizontal, NED; fb is P, PI or PID on the error
+    v_z = descent rate        once tracking has settled; closed on the camera to the last decode
 
-e is the NED vector from the vehicle to the marker, v_c the carrier's velocity
-reported over the cooperative channel. k was set for a 50 degree phase margin
-against the identified plant (wn 3.0 rad/s, zeta 0.85, dead time 211 ms).
+e is the NED vector from the vehicle to the aim point, measured by the camera from every
+marker in view; v_c the carrier's velocity, estimated on board from the markers (estimate.py)
+or from the differenced position fix, or left out indoors, where the autopilot's frame rides
+on the markers. k was set for a 50 degree phase margin against the identified plant
+(wn 4.0 rad/s, zeta 1.15, dead time 200 ms on this stack; 3.0 / 0.85 / 211 ms before).
 """
 import numpy as np
 

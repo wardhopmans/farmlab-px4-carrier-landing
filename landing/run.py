@@ -5,7 +5,7 @@ Phases
   transit   position setpoint on the carrier's beacon fix, until a marker decodes within switch_dist
   check     frame self-check against ground truth; ABORTS on a sign disagreement
   track     carrier starts; loop closed at hover altitude for track_s
-  descend   fixed rate; loop closed above cutoff, feedforward only below
+  descend   fixed rate; loop closed on the camera down to the cutoff (none on the vehicle)
   done      geometric touchdown from ground truth, then land
   observe   (MISSION=observe) the whole pipeline, no commands: for flights by hand over markers
 
@@ -49,8 +49,8 @@ else:
 def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     C = config.load(); g = lambda d: config.get(C, d)
     fx, cx, cy = g('camera.fx'), g('camera.cx'), g('camera.cy')
-    # markers on v1's principle: the one AT the aim point is terminal and preferred;
-    # any other carries a lever arm to the aim point, rotated by the carrier's heading
+    # every marker in view estimates the aim point through its lever arm, rotated by the
+    # carrier's heading; the estimates are fused by pixel size squared (no preferred marker)
     markers = {int(m['id']): m for m in g('markers')}
     aim_id = next(i for i, m in markers.items() if m.get('aim'))
     aim = (g('aim.x'), g('aim.y'))
@@ -66,7 +66,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     ev = os.environ.get('EV', '0') == '1'               # feed the autopilot the vehicle's pose in the marker frame
     auto_s = float(os.environ.get('AUTO_OFFBOARD', '0')) and 2.0   # AUTO_OFFBOARD=1: request Offboard after 2 s of markers
     track_s = float(os.environ.get('TRACK_S', g('descent.track_s')))   # hold before the descent, s
-    cutoff = float(os.environ.get('CUTOFF', g('descent.cutoff_alt')))  # below it the loop is open; the lab lens decodes lower than the simulated one
+    cutoff = float(os.environ.get('CUTOFF', 0.0 if HW else g('descent.cutoff_alt')))  # below it the loop is open; none on the vehicle (docs/decisions.md 2026-10-13)
     yaw_hold = os.environ.get('YAW_HOLD', '0') == '1'                   # HW: keep the heading of the hand-over instead of turning onto the deck's
     ff = os.environ.get('FF', '0' if HW else '1')   # feedforward: 1 the marker estimate, 0 none (the vehicle's default indoors, where the
     # autopilot's frame rides on the markers and the estimate can only add its lag), fix the beacon fix's velocity, gated

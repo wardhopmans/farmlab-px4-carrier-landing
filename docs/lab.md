@@ -1,0 +1,123 @@
+# Flying in the lab
+
+The vehicle is the Holybro X500 with a Pixhawk 6C (PX4 1.15.4), a Raspberry Pi 4 (Ubuntu 24.04,
+the repo at `~/farmlab-px4-carrier-landing`) and a Logitech C920 looking down; the Pi talks to the
+autopilot over USB. The laptop, the Pi and the carrier's ESP32 share one phone hotspot, and the
+laptop reaches the Pi over ssh. The autopilot's parameters and the installs are in the README;
+what the flights so far found is in `log.md`.
+
+## Before the day
+
+- Markers from `docs/print`, printed at 100 % (the 100 mm bar on every sheet is the check), fixed
+  to a rigid board: paper lifts and spins in the downwash. Laid out as `docs/print/layout.png`,
+  every marker's top edge pointing along the carrier's forward direction. Marker positions and
+  sizes are `markers:` in `config.yaml`; a real deck with other positions changes those lines only.
+- `tools/selftest.py` on the Pi after a `git pull`.
+- The pilot's switches: Offboard on switch 5, the mode switch on channel 7 (Manual, Altitude,
+  Position), kill on 9, arm on 10. Taking the vehicle back from Offboard: switch 5 up and down
+  again (the switch is edge-triggered and already "off" after an automatic hand-over), or the
+  mode switch to Altitude or Position.
+
+## Bench check, props off
+
+The drone carried by hand over the board at 1 to 2 m, nose along the layout's forward:
+
+    HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 MISSION=observe MAX_S=600 python3 -m landing.run results/obs/bench1.csv
+
+One line a second: the markers in view with their pixel sizes, the offset to the aim point in NED
+and in the body frame (move toward the nose and `fwd` falls; move right and `right` falls; tilting
+changes nothing), the deck's heading relative to the nose, and `markers agree on the aim within N cm`.
+A few centimetres is right; 36 or 63 cm means a marker is turned on the board. `MISSION=observe`
+commands nothing, in the air too: it is the way to watch the pipeline on a pilot's flight.
+
+## A landing
+
+Terminal 1 on the Pi, only when the carrier's bars take part (the ESP32's address is on its serial
+monitor at boot):
+
+    python3 -m ugv.lock_node --udp <ip>:4210 --auto
+
+Terminal 2 on the Pi, before arming:
+
+    N=1; STATE=ros TRACK_S=20 REC=results/land/l$N.avi HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 MISSION=land EV=1 AUTO_OFFBOARD=1 MAX_V=0.5 MAX_S=900 python3 -m landing.run results/land/l$N.csv 0 - pid
+
+`0 - pid` are the carrier yaw rate (unused on the vehicle), the beacon noise (default) and the
+law. On the vehicle `FF` and `CUTOFF` default to 0: no feedforward, the loop closed to the last
+decode. `MISSION=hover` with the same line holds over the aim point for ever instead of
+descending; a board dragged on a cord then tests the following. `YAW_HOLD=1` keeps the hand-over
+heading instead of turning onto the board's.
+
+1. The script waits for the autopilot's heartbeat, the first position and the first frame, then
+   prints a status line a second: phase, height, `OFFBOARD` or `pilot`, the markers with their
+   pixel sizes, the offset `e`, the command `u`, and `ekf xy valid` or `INVALID`.
+2. The pilot arms with the markers out of view, takes off in Altitude mode and hovers over the
+   board between 1.5 and 2.5 m. With `EV=1` the markers become the autopilot's position source,
+   and `ekf xy valid` appears once they are seen.
+3. Hand-over: after two seconds of markers near the nadir (offset under 0.35 times the height),
+   above 0.8 m, vertical speed under 0.3 m/s and a valid position, the script prints `requesting
+   OFFBOARD` and the autopilot's answer. The pilot's switch does the same by hand. The request is
+   not repeated until the markers have been lost and found again.
+4. In Offboard the phase is `track`: the vehicle holds over the aim point for `TRACK_S` seconds
+   and turns onto the board's heading at no more than 90°/s. Then `descend` at 0.25 m/s, closed on
+   the camera all the way down; the 50 mm marker decodes to about 0.27 m.
+5. Markers lost: in `track`, three seconds without them hands the vehicle back to the pilot in
+   Altitude mode. In the descent the last command plus the measured exit rate carries the vehicle
+   for 2.5 s; lost higher than 0.5 m it climbs to look for a bigger marker; after four seconds it
+   hands back.
+6. On the deck the markers leave the frame at leg height and the height stalls: the script
+   disarms (`on the deck ... disarming`), prints `TOUCHDOWN`, publishes `touchdown`, and the bars
+   close. The autopilot's own land detector does not fire indoors (its velocity dead-reckons
+   without markers), so the Pi's rule is the only disarm.
+7. Stop the script with Ctrl-C; that closes the recording. Open the bars by hand:
+
+       ros2 service call /carrier/lock/open std_srvs/srv/Trigger
+
+The pilot's switch overrides everything at any moment: leaving Offboard returns the script to
+`manual`, where it streams what it would command and waits for the next hand-over.
+
+## What a line means
+
+| printed | meaning |
+|---|---|
+| `no MAVLink heartbeat on /dev/ttyACM0 in 60 s` | the USB link is off: `SYS_USB_AUTO` must be 2, the Pi user in `dialout`, ModemManager disabled |
+| `ekf xy INVALID` | the autopilot has no horizontal position: no markers seen yet with `EV=1`, or `EKF2_EV_CTRL` / `EKF2_GPS_CTRL` / `EKF2_HGT_REF` not as in the README. Offboard will not take velocity setpoints in this state |
+| `no answer to the mode request` | the autopilot ignored the command; the ground station's messages pane says why |
+| `pilot took over` | the Offboard switch went off, by hand or by a failsafe |
+| `handing back to the pilot (Altitude mode)` | markers gone for 3 s (hover) or 4 s (descent); take the sticks |
+| `camera 0 did not open` | `v4l2-ctl --list-devices` shows the index; `CAM_DEV=<n>` |
+| QGroundControl `Preflight Fail: Kill switch engaged` | switch 9 |
+
+## The bars without the drone
+
+The chain end to end from the Pi, the drone's part played by hand. Terminal 1 as above; it logs
+`lock bars: A 0.0 mm  B 0.0 mm ..., auto on`, or `no answer` when the board is not reachable
+(`ping <ip>`; an iPhone hotspot needs "Maximize Compatibility" for the ESP32's 2.4 GHz). Then,
+with the bars pushed to their open position, since `home` declares the current position as open:
+
+    ros2 service call /carrier/lock/home std_srvs/srv/Trigger
+    ros2 service call /carrier/lock/close std_srvs/srv/Trigger
+    ros2 service call /carrier/lock/open std_srvs/srv/Trigger
+    ros2 topic pub --once /landing/phase std_msgs/msg/String "{data: touchdown}"   # closes; a repeat does nothing
+    ros2 topic pub --once /landing/phase std_msgs/msg/String "{data: takeoff}"     # opens
+    ros2 topic echo /carrier/lock/state                                            # positions twice a second
+
+If two ROS 2 machines do not see each other's topics (a phone hotspot may block multicast
+discovery), give each the other's address, on both machines with the addresses swapped, after
+`sudo apt install ros-jazzy-rmw-cyclonedds-cpp`:
+
+    cat > ~/cyclonedds.xml <<'XML'
+    <CycloneDDS><Domain><Discovery><Peers><Peer address="<other machine>"/></Peers></Discovery></Domain></CycloneDDS>
+    XML
+    echo "export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp CYCLONEDDS_URI=file://$HOME/cyclonedds.xml" >> ~/.bashrc
+
+## After the flight
+
+    scp -r x500-pi@<pi>:farmlab-px4-carrier-landing/results ./lab_<date>
+
+Per run: `lN.csv`, one row per loop tick (20 Hz) with the phase, the marker used and its pixel
+position and size, the offset `e_n e_e e_d`, the feedforward `vc_*`, the command `u_*`, height,
+yaw, the EKF velocity, the estimated deck heading; the ground-truth columns are `nan` on the
+vehicle. `lN_contact.json` records the height at disarm. `lN.avi` is the camera with the
+detections drawn, `lN.log` the terminal output if it was tee'd. The autopilot's own log (the
+ulog with the EKF's story) comes from QGroundControl, Analyze, Log Download. `tools/score.py`
+needs ground truth and is for simulated runs; a lab run is read from its CSV.

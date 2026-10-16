@@ -1,310 +1,220 @@
 # landing
 
-Vision-guided landing of a quadrotor on a moving carrier, reduced to what the problem needs:
-one marker, one measurement, one control law, one script.
+Vision-guided landing of a quadrotor on a moving carrier: a downward camera, ArUco markers on
+the deck, one control loop, one script. Flown in simulation (Gazebo and PX4 SITL, some 300
+landings) and in the lab on the Holybro X500, on a static, a dragged and a turning board, with the
+carrier's lock bars closing on the drone's own touchdown report.
 
-    u = v_c + k·e
+    u = v_c + fb(e)
 
-`e` is the vector from the vehicle to the marker, measured by a downward camera; `v_c` is the
-carrier's velocity, estimated on board from how the marker moves in the image - the carrier
-sends nothing but a position fix, and that only guides the approach; `k` is set for a 50° phase
-margin against the identified airframe. The law lives in `landing/control.py` and is 20 lines. Everything else is
-plumbing, and there is deliberately little of it.
+`e` is the vector from the vehicle to the aim point, measured by the camera from every marker in
+view and fused; `fb` is P, PI or PID on it; `v_c` is the carrier's velocity, which the carrier never
+sends. In simulation it is estimated on board from how the markers move (`estimate.py`); indoors
+it is left out, because the autopilot's frame rides on the markers there and the estimate cancels
+to zero. The carrier provides a position fix and nothing else, and the fix guides the approach
+only until the first marker decodes. Ground truth scores a simulated landing afterwards and never
+enters the loop.
 
-## Stack
+## Layout
 
-ROS 2 is the communication channel between the vehicles and to the outside (`docs/decisions.md`):
-PX4 and the UAV's computer talk through PX4's own Micro XRCE-DDS client and `px4_msgs`; the
-carrier publishes its beacon fix as `/carrier/fix`; the landing publishes `/landing/phase`,
-`/landing/carrier_estimate` and `/landing/error` for anyone listening. The perception-control
-loop itself stays in one process - frame in, velocity command out - and does not know which
-transport carries it.
-
-| process | role |
+| path | what |
 |---|---|
-| Gazebo Harmonic | `sim/world.sdf`: ground, a stock `r1_rover` driving itself, three ArUco markers on the twizy_rear_v1 deck |
-| PX4 SITL | stock x500 with a camera generated from the lab lens's measured intrinsics (`tools/gen_vehicle.py`); attaches to the running world by itself; its DDS client connects to the agent |
-| `MicroXRCEAgent` | the DDS side of PX4's link, UDP 8888 in simulation, serial on the vehicle |
-| `ugv/beacon_node.py` | the carrier's computer: publishes `/carrier/fix` (position only; Marvelmind on hardware, the simulated carrier's pose, sampled, delayed and noised, with `--sim`) |
-| `landing/run.py` | the UAV's computer: camera over gz transport (V4L2 on hardware), the fix from `/carrier/fix` (`FIX=ros`) or from the in-process beacon model (`FIX=gz`, the campaign default), PX4 through `io_px4_ros` (`LINK=ros`) or MAVLink (`LINK=mavlink`, bench fallback) |
+| `landing/run.py` | the mission: phases, hand-over to Offboard, descent, the loss rule, the log. The only script that flies |
+| `landing/control.py` | the law: `law()`, `Feedback` (p, pi, pid), `Descent` |
+| `landing/estimate.py` | the carrier's velocity and heading from the pixel error; the fix stream differenced |
+| `landing/geometry.py` | pixel to NED offset through the attitude, the marker's heading, the vehicle's pose in the marker frame |
+| `landing/vision.py` | ArUco detection, OpenCV 4.6 and 4.7+ |
+| `landing/io_gz.py`, `landing/io_real.py` | the camera: Gazebo transport, or a V4L2 webcam on the vehicle |
+| `landing/io_px4.py`, `landing/io_px4_ros.py` | the autopilot over MAVLink (pymavlink) or ROS 2 (Micro XRCE-DDS, `px4_msgs`); the same six calls |
+| `landing/io_ros.py` | the carrier's fix in, the landing's state out, over ROS 2 |
+| `ugv/beacon_node.py` | the carrier's position fix as `/carrier/fix`; only the simulated source exists |
+| `ugv/lock_node.py`, `ugv/lock_firmware/` | the carrier's lock bars: the ROS 2 bridge and the ESP32 firmware |
+| `config.yaml` | every parameter in one place, tagged MEASURED, IDENTIFIED, DERIVED, CHOSEN or DESIGN; only CHOSEN ones are knobs |
+| `run.sh`, `tools/campaign.sh` | one simulated landing; a batch of them |
+| `sim/` | the world; the carrier and the vehicle models, generated from `config.yaml` before every run |
+| `tools/` | checks, figures, print sheets (table below) |
+| `docs/` | `decisions.md` (why), `lab.md` (how to fly), `log.md` (what was flown), `print/` (marker sheets, layout), `figures/` |
+| `results/` | ignored by git. Every run writes `<name>.csv`, `<name>_contact.json` and its logs there |
 
-Ground truth is read for scoring and a pre-flight frame check only. It never enters the law.
+## Install
 
-## Run
+Built and flown with Ubuntu 24.04, Python 3.12, Gazebo Harmonic (gz-sim 8.15), PX4 v1.17.0 in
+the simulator and PX4 1.15.4 on the vehicle (Pixhawk 6C), ROS 2 Jazzy, OpenCV 4.6 on the PC and
+4.7+ on the Pi, pymavlink 2.4.49. Three machines, three sections; each is independent.
 
-    tools/selftest.py                      # geometry, detector, law - no simulator needed
-    ./run.sh results/straight/r01.csv      # one landing, straight carrier
-    ./run.sh results/turning/r01.csv 0.15  # turning at 0.15 rad/s
-    BEACON_SIGMA_M=1.5 ./run.sh results/gnss/r01.csv   # a GNSS-grade fix instead of Marvelmind-grade
-    tools/score.py results/straight
+### The simulation PC
 
-Requirements: Gazebo Harmonic, a built PX4 v1.17 SITL at `~/PX4-Autopilot`, Python with
-`opencv-python` (4.6+), `gz.transport13`/`gz.msgs10` bindings, `pyyaml`; for the ROS 2 channel
-ROS 2 Jazzy, the Micro XRCE-DDS agent, and `px4_msgs` **at the PX4 tag in use** (v1.17.0) built in
-`$ROS_WS` (default `~/MDP/ros_ws`) - a mismatch deserialises silently wrong, which is why the
-version is pinned in `docs/decisions.md`. `pymavlink` only for the MAVLink fallback.
+    sudo apt install python3-opencv python3-numpy python3-yaml python3-matplotlib ffmpeg
+    pip install --user --break-system-packages pymavlink
 
-    LINK=ros FIX=ros ./run.sh results/ros/r01.csv 0.15   # the full ROS 2 chain, as on the vehicles
-    LINK=mavlink ./run.sh results/bench/r01.csv           # MAVLink, no agent, no px4_msgs
+    # Gazebo Harmonic with its Python bindings, from the OSRF repository (gazebosim.org/docs/harmonic/install_ubuntu)
+    sudo apt install gz-harmonic python3-gz-transport13 python3-gz-msgs10
 
-On the vehicle, flown by hand over markers, commanding nothing (the first hardware test):
+    # PX4 SITL at the pinned tag, built once; run.sh expects it at ~/PX4-Autopilot
+    git clone --branch v1.17.0 --recursive https://github.com/PX4/PX4-Autopilot ~/PX4-Autopilot
+    cd ~/PX4-Autopilot && bash Tools/setup/ubuntu.sh && make px4_sitl
 
-    HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 MISSION=observe python3 -m landing.run results/obs/r01.csv
+    # ROS 2 Jazzy (docs.ros.org/en/jazzy/Installation) and px4_msgs at the SAME tag, in $ROS_WS (default ~/MDP/ros_ws)
+    sudo apt install ros-jazzy-ros-base ros-dev-tools
+    mkdir -p ~/MDP/ros_ws/src && git clone --branch v1.17.0 https://github.com/PX4/px4_msgs ~/MDP/ros_ws/src/px4_msgs
+    cd ~/MDP/ros_ws && source /opt/ros/jazzy/setup.bash && colcon build
 
-`HW=1` takes the camera from V4L2 (`landing/io_real.py`, `CAM_DEV` to choose it) and keeps
-Gazebo out of the process; `MISSION=observe` runs the whole pipeline - detections, the offset
-to the aim point, the heading from the markers, the carrier estimate - logs it and prints a
-line a second, and sends no setpoint and no mode command. The pilot owns the mode switch.
+    # the Micro XRCE-DDS agent, PX4's side of the ROS 2 link, installed under ~/.local (run.sh adds ~/.local/lib to LD_LIBRARY_PATH)
+    git clone https://github.com/eProsima/Micro-XRCE-DDS-Agent ~/Micro-XRCE-DDS-Agent
+    cd ~/Micro-XRCE-DDS-Agent && mkdir build && cd build && cmake -DCMAKE_INSTALL_PREFIX=$HOME/.local .. && make -j4 && make install
 
-On a vehicle computer (Ubuntu 24.04): `apt install ros-jazzy-ros-base`, clone `px4_msgs` at the
-firmware's tag into a workspace and `colcon build` it once (about ten minutes), install the agent;
-everything else is `apt`, one `pip`, and `git pull`.
+    tools/selftest.py        # geometry, detector, estimator, law: 18 checks, no simulator
 
-## Parameters
+A `px4_msgs` built from another PX4 version deserialises silently wrong, which is why both are
+pinned (`docs/decisions.md`). ROS 2 and the agent are needed for the default `LINK=ros`; with
+`LINK=mavlink` the simulation runs without them.
 
-All in `config.yaml`, each tagged MEASURED / IDENTIFIED / DERIVED / CHOSEN / DESIGN. Only the
-CHOSEN ones are tuning knobs.
+### The vehicle's Raspberry Pi (Ubuntu Server 24.04)
 
-## What changed from the previous stack, and why
+    sudo apt install -y --no-install-recommends git python3-opencv python3-numpy python3-yaml python3-pip python3-serial v4l-utils
+    pip3 install --user --break-system-packages pymavlink
+    sudo usermod -aG dialout $USER                # the autopilot's USB port; log in again
+    sudo systemctl disable --now ModemManager     # or it holds /dev/ttyACM0
+    git clone https://github.com/wardhopmans/farmlab-px4-carrier-landing ~/farmlab-px4-carrier-landing
 
-| was | now | why |
+    # ROS 2, for the landing's state topics, the lock chain and LINK=ros
+    sudo apt install -y ros-jazzy-ros-base
+    echo "source /opt/ros/jazzy/setup.bash" >> ~/.bashrc && echo "export ROS_DOMAIN_ID=7" >> ~/.bashrc
+
+If `ros-jazzy-ros-base` reports unmet dependencies on a fresh image, add `noble-updates` to the
+`Suites:` line of `/etc/apt/sources.list.d/ubuntu.sources` and run `apt update` again. The domain
+id only has to be the same on every machine that should see each other. The camera needs no
+driver; `landing/io_real.py` sets its structural flags at start. Run everything from the repo
+folder (`python3 -m landing.run`, `python3 -m ugv.lock_node`).
+
+### The autopilot
+
+The vehicle flies the `4019_x500_v2` airframe with the parameters below, read back with
+`param show <name>` on the MAVLink console before changing anything. Everything else is PX4's
+default or the airframe's calibration. Export the full set from QGroundControl (Parameters, Tools,
+Save to file) after the last flight and keep it with the thesis.
+
+| parameter | value | why |
 |---|---|---|
-| AprilTag 36h11 via `apriltag_ros` + `image_proc` rectify, 3 nodes | `cv2.aruco` in-process, 25 lines | the camera has zero distortion (measured), so rectification was an identity warp; ArUco 4×4 decodes to ~18 px against AprilTag's ~26 |
-| three tags, handover logic, lever arm to the aim point | one 150 mm marker **at** the aim point | with the lower decode floor one marker covers 2.5 m to contact; the lever arm was the source of two recorded bugs |
-| range from `alt − 0.357` | range from apparent marker size | the EKF altitude datum moves ~50 mm between runs and ~90 mm within a descent; apparent size has no datum |
-| fitted 2×2 pixel mapping with an unexplained −5.7° rotation | pinhole ray rotated by the full attitude quaternion | the derivation is in `geometry.py`; `run.py` verifies its signs against ground truth before every flight and aborts on disagreement |
-| yaw-only rotation, ENU labels on NED vectors | NED throughout | the mislabelling was a documented latent bug |
-| uXRCE-DDS + `px4_msgs` + `ros_gz_bridge` + a private launch package | first pymavlink on UDP 14540; then, by the supervisors' decision, back to uXRCE-DDS + `px4_msgs` as the lab's channel - but as one 90-line I/O module behind the same six calls, `px4_msgs` pinned to the firmware tag, no bridge, no launch package | the loop does not depend on the transport; the lab's other projects do |
-| contact rule on a z-stillness test | geometric: skid underside reaches the deck, from ground truth | the old rule fired 122 mm above touchdown |
+| `SYS_USB_AUTO` | 2 | MAVLink on the USB port to the Pi, always, without a ground station on it |
+| `EKF2_GPS_CTRL` | 0 | no GPS fusion indoors |
+| `EKF2_HGT_REF` | 3 | height from the camera's position feed; the barometer drifted 1.3 m in 45 s |
+| `EKF2_EV_CTRL` | 15 | fuse the external vision feed: the Pi sends position and yaw (`EV=1`), velocity as NaN |
+| `RC_MAP_OFFB_SW` | 5 | the pilot's Offboard switch; the mission also requests Offboard itself (`AUTO_OFFBOARD=1`) |
+| `COM_FLTMODE1/3/4/6` | 0 / 1 / 1 / 2 | Manual, Altitude, Altitude, Position on the mode switch (channel 7); the hand-back lands in Altitude |
+| `RC_MAP_KILL_SW`, `RC_MAP_ARM_SW` | 9, 10 | kill and arm switches |
+| `COM_ARM_WO_GPS` | 1 | arming without a GPS fix |
+| `MAV_0_CONFIG` | 101 | the telemetry radio for QGroundControl, 57600 |
+| `UXRCE_DDS_CFG` | 0 | PX4's DDS client is off: the vehicle flies the MAVLink link. `LINK=ros` on the vehicle needs it on a serial port, `px4_msgs` at 1.15.4 and the topic names of that version in `io_px4_ros.py` |
 
-Carried over unchanged: the PX4 preflight parameter set, the commander-takeoff-then-offboard
-order, the physics step, the identified plant, the gain, the X500 skid geometry.
+### The carrier
 
-**The delivered toolbox, measured** (2026-10-07, at the last commit of each of its three ROS 2
-packages in `~/MDP/raptor_ws/src`, before any later edits): 11,498 lines of its own code in
-336 files - 6,191 Python, 2,858 C++, 1,892 SDF, 646 launch, 147 CMake, 9 YAML/XML configuration
-files - plus about 220,000 lines of third-party packages the workspace had to build (apriltag,
-image_pipeline, px4_msgs, apriltag_ros), uXRCE-DDS and a bridge in the loop. Its MPC campaign on
-the v0 deck (10 flights per case, `results/mpc_ema_v0/campaign_rows.csv` in the archived
-repository): 55 mm median straight with 4 of 10 never reaching the deck, 279 mm turning with
-6 of 10. This stack: 787 lines of flight code in 6 files, one 98-line configuration, no
-middleware in the loop; 15 / 15 mm with the carrier's velocity reported, 15 / 26 mm with it
-estimated from the markers, 60 of 60 captured either way.
+The lock bars are two NEMA 17 / TR8x2 axes on an ESP32 with two TMC2209 drivers
+(`ugv/lock_firmware/lock_firmware.ino`: pins, current, speed and stroke at the top). Arduino IDE
+with the Espressif `esp32` board package, board "ESP32 Dev Module", libraries FastAccelStepper and
+TMCStepper. Copy `wifi_secrets.example.h` to `wifi_secrets.h` beside the sketch with the hotspot's
+name and password (ignored by git), upload, and the serial monitor at 115200 prints the driver
+scan, the driver settings and `wifi <ip>, udp port 4210`. The board answers the same words on the
+serial monitor and on UDP: `home | close | open | stop | a <mm> | b <mm> | v <mm/s> | acc <mm/s2> | i <mA> | scan | ?`.
 
-## Status
+Any machine with ROS 2 on the same network bridges it:
 
-Flown. Eight flights on 2026-10-01; the first seven found harness faults, none in the law:
+    python3 -m ugv.lock_node --udp <ip>:4210 --auto      # or --port /dev/ttyUSB0 over USB
 
-| flight | touchdown | what it found |
-|---|---|---|
-| 1 | — | ground-truth deck height 0.30 m off (pose reported at the deck link); stock rover's wheels fought the kinematic drive, 0.53 m/s for 0.75 commanded; PX4 console spinning on a closed stdin, 237 MB/min |
-| 2–5 | 46, 24, 9, 43 mm | detector succeeding on only ~10 % of frames at every altitude |
-| 6–7 | — / 62 mm | frames dumped: the marker's white quiet zone rendered mid-grey, so the candidate square became the 0.2 m sheet |
-| **8** | **15 mm** | marker as a rough dielectric (`metalness 0`): detection 83 % of frames, vision fresh 100 %, loop closed through the whole descent, range ratio 1.02 flat from 2.4 m to 0.3 m, frame-check scale 0.92/1.00 |
-| turn 1 | miss, 7.5 m | feedforward heading dead-reckoned per wall-clock tick ran 25 % fast against a sim at RTF 0.73; the vertical-only touchdown test fired in mid-air |
-| **turn 2** | **73 mm** | carrier reports its heading; touchdown must be over the deck. Detection 84 %, loop closed 197/197, feedforward heading error 0.00°. The 73 mm is **outside** the turn, 4 mm along-track - the velocity-lag effect a feedforward without the centripetal term predicts (~60 mm), not the inside bias the previous stack measured |
+Services `/carrier/lock/home`, `/carrier/lock/close`, `/carrier/lock/open` (std_srvs/Trigger),
+topic `/carrier/lock/state`; `--auto` closes once on the drone's `touchdown` and opens once on
+`takeoff`. The carrier's own computer (a Pi Zero 2W is at hand) and its Marvelmind fix are not
+set up: `ugv/beacon_node.py` has the simulated source only.
 
-| s01 | 85 mm | **carrier v2**: stock `r1_rover` driving itself on `/r1/cmd_vel`, odometry on `/r1/odom` as the cooperative channel, the twizy_rear_v1 panel, two markers. The 400 mm acquisition sheet overlapped the aim marker's quiet zone: aim marker usable on half the frames |
-| **s02** | **13 mm** | acquisition marker 300 mm with 7 cm clearance: aim marker used 100 % of ticks in every phase, detection 90 %, loop closed 272/272. Both cameras recorded; `results/video/s02.mp4` is the first presentation clip |
+## Run: simulation
 
-**The deck follows v1's principle, not its exact layout.** The terminal marker sits AT the
-aim point (150 mm, decodes from 4.5 m to contact, so there is no mid-descent handover);
-a 300 mm marker where v1 had its 400 mm tag gives acquisition margin and is a fallback
-the loop did not need in s02. The sizes are set by ArUco's ~18 px floor and the panel's
-clearance, not copied from v1, so these numbers are a new baseline rather than a
-reproduction of the old D9 set. Carrier acceptance (`tools/carrier_check.py`): 0.736 m/s
-for 0.75 commanded, 0.144 rad/s for 0.15, odometry heading drifting +3.7 deg in 8 s of
-turning - the cooperative channel's known cost.
+    tools/selftest.py
+    ./run.sh results/straight/r01.csv              # one landing; args: <out.csv> [carrier_yaw_rate] [beacon_sigma_m | -] [p|pi|pid]
+    ./run.sh results/turning/r01.csv 0.15          # carrier turning at 0.15 rad/s
+    CARRIER_YAW=3.14159 ./run.sh results/headon/r01.csv   # carrier starting toward the vehicle (1.5708: across its path)
+    LINK=ros FIX=ros ./run.sh results/ros/r01.csv  # the full ROS 2 chain: fix over /carrier/fix from ugv/beacon_node.py
+    LINK=mavlink ./run.sh results/bench/r01.csv    # MAVLink: no agent, no px4_msgs
+    tools/campaign.sh 10 "pid 0.0" "pid 0.15" "pid 0.0 3.14159"   # cells "<law> <yaw rate> [<carrier heading>]", resumable
+    tools/score.py results/campaign                # median offset, skids in the capture area, heading
+    tools/campaign_figures.py results/campaign docs/figures/approaches
 
-| s04 | 16 mm | heading commanded to the carrier's: skids along the panel, 0.0° relative at touchdown; frame check 0.99/0.99 under the 90° yaw, which validates the full-quaternion geometry in flight. Camera moved to the lab vehicle's lower plate (`vehicle.cam_xyz`, **placeholder until measured**), vehicle composed from the stock x500 and mono_cam by `tools/gen_vehicle.py` |
+`run.sh` starts Gazebo headless, PX4 SITL, the agent, generates the carrier and vehicle models
+from `config.yaml`, arms and takes off with PX4's commander, then runs `landing.run`. The
+simulator runs at about half real time on a laptop-class machine; everything in the loop is on
+simulation time. A run ends with `TOUCHDOWN centre->marker N mm` or `MISS`, and writes the
+contact record the scorer reads. For a presentation clip: `REC_DIR=<dir> REC_FPS=10 ./run.sh ...`,
+then `tools/banner.py`, `tools/trajectory_panel.py` and `tools/make_video.sh`.
 
-**Vehicle.** The stock x500 airframe - the lab vehicle - with the stock mono_cam at
-the position in `config.yaml` `vehicle.cam_xyz` (body FRD: forward, right, down, from
-the top plate's centre). `tools/gen_vehicle.py` composes `sim/x500_mono_cam_down/` from
-the two stock models before every flight and `run.sh` points PX4 at it with
-`PX4_GZ_MODELS`; the PX4 tree is untouched. The three numbers are a placeholder: measure
-them on the vehicle and the geometry's lever arm follows.
+## Run: the lab
 
-| s05 | 14 mm | **acquisition**: carrier starts 10 m away and already moving; the approach uses only its reported position (odometry from a known start fix). Acquired at 2.4 m after 4.2 s |
-| e25 / e35 | 2.5 m start-fix error: acquired at 3.5 m. 3.5 m error: **recorded miss**, never seen in 60 s - the 100° camera's footprint at 2.5 m is ±3 m |
-| s06 | 39 mm | **three markers** on v1's structure: 50 mm at the aim (fits among the bars), 150 mm bridge where v1 had tag 11, 300 mm for acquisition. Handover measured: the 50 mm takes over at ~2.0 m. Camera as an explicit link on the lower plate, verified in a zero-gravity test from its own frame |
+`docs/lab.md` is the procedure, step by step: the bench check, the pilot's switches, the hand-over
+rule, what every line of the status output means, the bars, and how to get the data off the Pi.
+The landing itself is one command on the Pi:
 
-## Feedback comparison (reported-velocity model, 2026-10-02)
+    N=1; STATE=ros TRACK_S=20 REC=results/land/l$N.avi HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 MISSION=land EV=1 AUTO_OFFBOARD=1 MAX_V=0.5 MAX_S=900 python3 -m landing.run results/land/l$N.csv 0 - pid
 
-Plant re-identified on this stack with a velocity step (`MISSION=velstep`): ωₙ 4.0 rad/s,
-ζ 1.15, 200 ms dead time (the previous repo's DDS path gave 3.0 / 0.85 / 211 ms). The
-inherited `k = 0.9351` gives a 52.4° phase margin here against the 50° it was designed
-for; `k = 1.00` would be exactly 50°.
+## Knobs
 
-**Campaign, 2026-10-02**: three laws, both motions, ten runs each, with the carrier
-starting 10 m away and moving, the approach on its reported position only, no ground
-truth in any mission (`CHECK=0`), 15 s of simulated tracking, `ti = 5/ω_c`, `td = 0.2 s`,
-integrator confined to a 0.5 m band. Centre to aim point at first skid contact:
+`config.yaml` holds the numbers. The environment selects what runs; defaults in brackets.
 
-| law | straight | turning 0.15 rad/s | worst of 20 | skids in rectangle |
-|---|---|---|---|---|
-| P + feedforward | **9.9 mm** (MAD 5.0) | 33.4 mm (MAD 7.2) | 52 mm | 20/20 |
-| PI + feedforward | 15.1 mm (MAD 5.0) | **14.8 mm** (MAD 6.6) | 36 mm | 20/20 |
-| PID + feedforward | 13.3 mm (MAD 4.3) | 23.4 mm (MAD 7.3) | 39 mm | 20/20 |
-
-60 landings, no misses, detection 94–96 % of frames. **PI is the default**: in the turn
-it is 2.3× better than P and its straight-carrier cost is inside the spread; a real
-carrier turns. P's turning residual is a consistent 29 mm *ahead* of the aim point -
-the feedforward's lag in a turn - which the integrator removes. D buys nothing beyond
-PI, as expected on an error sampled at the detector's rate.
-
-For scale: the previous repo's best turning result on this deck layout was 149 mm (n=5).
-Most of the gain is the measurement chain (P alone is 4.5× better); PI is the rest.
-
-**A finding on the way** (`results/campaign_windup`, 30 runs): with the integrator
-unconditioned it wound up during the 3 m acquisition transient and was still unwinding
-at touchdown, landing the vehicle ~40 mm ahead every time with a tight spread. A
-diagnostic-only pre-flight check had masked it by handing over at 1 m. Conditional
-integration inside a capture band removed it; the descent timer was also found to run
-on wall-clock time (7.5 s of a configured 15 s at RTF 0.5) and now runs on simulation
-time.
-
-**Camera position trap.** The x500 model's origin is at ground level, 0.24 m below
-`base_link`. An include pose is model-relative, so a camera written as "8 cm below
-the body" landed 32 cm below it - under the skids - and PX4's stock `0 0 .10`
-camera is in fact 14 cm *under* the plate. `tools/gen_vehicle.py` now defines the
-camera as an explicit link posed `relative_to="base_link"`; `tools/` has no checker
-for this, the test is `gz model -l camera_link -p` (model-relative, so expect
-`config z + 0.24`) or the marker's apparent size from a vehicle floated at a known
-height in a zero-gravity copy of the world.
-
-**Presentation clip**: `REC_DIR=<dir> REC_FPS=10 ./run.sh <out.csv>` records the drone
-camera (with the detector's verdicts drawn) and the carrier-mounted broadcast camera at
-10 frames per simulated second; `tools/trajectory_panel.py` renders the trajectory view
-from the log afterwards; `tools/make_video.sh` assembles the three on one simulation
-clock - carrier view right, trajectory top-left, drone camera bottom-left.
-
-Still open: plant re-identification on the MAVLink command path (one velocity step),
-and the ~4° EKF heading bias, which belongs to the simulated EKF with magnetometer
-checks disabled, not to this code.
-
-`REC_DIR=<dir> ./run.sh ...` records every camera frame (the drone's with the detector's
-verdicts drawn on) at `REC_FPS` per simulated second - the diagnostic that found the
-material fault, and the input to the presentation clip. Off by default.
-
-## Position fix only: velocity and heading estimated from the markers (2026-10-07)
-
-The campaign above assumed the carrier reports its velocity and heading. It will not. What
-the real carrier provides is a **position fix** - Marvelmind in the lab, GNSS outdoors - and
-the decision taken with the supervisors is that everything else is estimated on board from
-the markers. The stack now implements exactly that, and the simulation flies the lab camera
-(Logitech C920, fx 933 at 1280×720, 69° × 42°, measured 2026-10-06):
-
-| received from the carrier | used for | where |
-|---|---|---|
-| a position fix: sampled at `beacon.rate_hz`, `latency_s` old, `sigma_m` of noise | the approach, until a marker ≥ `switch_px` decodes within `switch_dist_m` of the fix; never again after that | `io_gz.beacon_fix_ned`, `run.py` |
-| nothing else | velocity `v_c = v_drone + de/dt` from the pixel error; heading from the marker's own orientation in the image, through the attitude | `estimate.py`, `geometry.marker_heading_ned` |
-
-The approach differences the fix stream on board and flies position-plus-velocity at the
-marker cluster along the fix's course - a position setpoint alone trails a moving carrier by
-a metre, which the lab lens's 42° axis does not forgive. A marker near its decode floor never
-takes over or is preferred (`switch_px`, 1.5× the floor).
-
-**Campaign, 2026-10-07**: same six cells, ten flights each, `CHECK=0`, Marvelmind-grade fix
-(σ 0.02 m, 8 Hz, 0.1 s), gains unchanged. Centre to aim point at first skid contact;
-in brackets the reported-velocity campaign for the same cell:
-
-| law | straight | turning 0.15 rad/s | worst of 20 | skids in rectangle |
-|---|---|---|---|---|
-| P + estimated feedforward | 10.1 mm, MAD 4.3 (9.9) | 58.0 mm, MAD 3.8 (33.4) | 67 mm | 20/20 |
-| PI + estimated feedforward | 15.2 mm, MAD 7.5 (15.1) | 26.2 mm, MAD 5.9 (14.8) | 50 mm | 20/20 |
-| PID + estimated feedforward | **6.7 mm, MAD 1.2** (13.3) | 30.4 mm, MAD 5.8 (23.4) | 41 mm | 20/20 |
-
-60 landings, no misses. Estimated heading within ~1° of truth on the straight carrier and
-~4° in the turn (filter lag); estimated speed within 0.07 / 0.13 m/s median.
-
-Two things the numbers say. On a straight carrier the estimate costs nothing. In a turn the
-residual is a **lag**: the estimate trails the rotating velocity by ~4.6° in direction and the
-heading by ~5°, PX4's yaw tracking adds ~6° more, and P turns the velocity lag into a
-consistent 48 mm outside the turn (MAD 3.8 - a bias, not noise). The integrator removes most
-of it (PI 26 mm) but at a price visible on the straight carrier: writing `v_drone` into the
-feedforward feeds the vehicle's own velocity back into its command, which already gives the
-loop integral-like action at low frequency, so PI is one integrator too many and shows a
-slow mode (max 48-50 mm in both PI cells), while D is the damping this structure lacks -
-hence PID's 6.7 mm. The 52° phase margin was computed for an exogenous feedforward and does
-not describe this loop. The remedies are at the source of the lag - a shorter estimate
-filter or a rate lead, a yaw-rate feedforward to PX4 - or an exogenous feedforward from the
-differenced fix stream with PI, which the information model also allows; which to fly is a
-control decision, not a harness one.
-
-## Sensitivity to a degraded report (reported-velocity model, superseded 2026-10-07)
-
-Below ~2 m the landing runs on the camera and the carrier's reported velocity alone;
-nothing from ground truth (`CHECK=0`). The report carries speed and heading (for the
-feedforward and the outer markers' lever arms) and position (for the approach only).
-In the campaign it was exact odometry. Degraded to what a GNSS and compass on a car
-deliver, PI, turning carrier, three runs each (`COOP_*` environment knobs):
-
-| carrier report wrong by | median | worst | residual |
-|---|---|---|---|
-| nothing (campaign, n = 10) | 14.8 mm | 36 | — |
-| speed 10 % low | 31.3 mm | 61 | 29 mm outside |
-| heading +5° | 41.4 mm | 55 | 38 mm ahead |
-| 0.15 m/s noise + 300 ms latency | 22.9 mm | 27 | — |
-| all three at once | 59.4 mm | 89 | 59 mm outside |
-
-Every one of the 12 landed with both skids inside the capture area: a car-grade
-beacon costs precision, not capture. Heading is the sensitive input, speed next;
-noise and latency barely register.
-
-Most of the heading cost has a seam behind it: a heading error rotates the outer
-markers' lever arms, the integrator learns that setpoint during the hover, and the
-handover to the aim marker at ~2 m leaves too little descent to unwind it. Integrating
-only while on the aim marker (`control.i_on_aim_only`, `I_ON_AIM=1`) closes it on the
-straight and helps in the turn:
-
-| all three errors at once | integrator on any marker | integrator on the aim marker only |
-|---|---|---|
-| straight | 39.8 mm (+40 ahead) | **20.3 mm** (+18) |
-| turning | 59.4 mm (59 outside) | **47.1 mm** (47 outside) |
-
-What remains in the turn is the heading bias itself, rotating at the carrier's yaw
-rate where an integrator cannot follow: 5° costs ~45 mm outside. That sets the
-beacon's specification rather than the controller's - heading to 1-2° (dual-antenna
-GNSS or a calibrated compass) for landings under ~20 mm in turns. The switch is off by
-default pending a nominal-channel check; it is the recommended setting on hardware.
-
-## Hardware status (2026-10-09)
-
-The lab vehicle is the X500 with a Pixhawk 6C (PX4 1.15.4), a Raspberry Pi 4 on Ubuntu 24.04
-and the Logitech C920 looking down; the Pi talks to the autopilot over USB (MAVLink, the bench
-link) until the ROS 2 link is installed on it. Everything below ran `MISSION=observe`: the whole
-pipeline live, nothing commanded, the pilot flying. Logs in `results/obs/` on the Pi.
-
-| test | result |
+| variable | meaning |
 |---|---|
-| camera check on the floor, three printed markers | all three decode, the tiled 300 mm included; 25 fps with the flight settings, 10 fps while recording |
-| bench geometry, drone carried on the cord, props off | every marker's lever-arm estimate of the aim point agrees **within 1-2 cm** through a full walk around at 1.2-2.2 m; camera mount rotation confirmed 0 |
-| the same with two markers turned on the floor | 36 and 63 cm disagreement - the check caught the layout error on the ground (`docs/print/layout.png` is the layout instruction) |
-| flights 1-2, pilot hovering | paper markers lift and spin in the downwash: the 50 mm marker's heading walked 37 deg while the vehicle's yaw did not; sheets must be fixed to a rigid board |
-| flights 3-4, markers pinned, 1.1-2.3 m | 300 + 150 mm agree on the aim **within 0-2 cm for 20 s in the air**, heading steady to +-2 deg; the 50 mm marker drops out above ~1.5 m (21-34 px, the blur floor) and carries the last metre (88-111 px at 0.5 m) - the handover as designed |
+| `LINK` [ros] | `ros`: Micro XRCE-DDS and `px4_msgs`; `mavlink`: pymavlink at `PX4_URL` [udpin:0.0.0.0:14540; `/dev/ttyACM0` on the vehicle] |
+| `FIX` [gz] | the carrier's fix: `gz` the in-process model of the simulated carrier; `ros` the `/carrier/fix` topic |
+| `HW` [0] | 1: the real vehicle. V4L2 camera at `CAM_DEV` [0, or a video file], no Gazebo, no ground truth, `FF` and `CUTOFF` default to 0 |
+| `MISSION` [land] | `land`; `hover` (vehicle: hold over the aim point for ever); `observe` (vehicle: the whole pipeline, nothing commanded); `velstep` (simulation: plant identification) |
+| `EV` [0] | 1: feed the autopilot the vehicle's pose in the marker frame, its position source indoors |
+| `AUTO_OFFBOARD` [0] | 1: request Offboard after 2 s of markers near the nadir in a steady hover with a valid EKF position; the pilot's switch overrides |
+| `YAW_HOLD` [0] | 1: keep the hand-over heading instead of turning onto the deck's |
+| `FF` [1; 0 on the vehicle] | feedforward: `1` the marker estimate, `0` none, `fix` the fix stream's velocity, `gated` the estimate behind the `estimate.v_max` gate |
+| `TRACK_S` [`descent.track_s`] | seconds of hover before the descent |
+| `CUTOFF` [`descent.cutoff_alt`; 0 on the vehicle] | height below which the horizontal loop opens; 0 keeps it closed to the last decode |
+| `MAX_V` [`control.max_v`] | horizontal command clamp, m/s; 0.5 in the lab |
+| `MAX_S` [400] | time guard, s |
+| `STATE` | `ros`: publish `/landing/phase`, `/landing/carrier_estimate`, `/landing/error` also with `LINK=mavlink`; the lock chain listens |
+| `REC` | vehicle: record the camera with the detections drawn to this `.avi` (costs half the frame rate) |
+| `REC_DIR`, `REC_FPS` [10] | simulation: record every camera at `REC_FPS` frames per simulated second |
+| `CHECK` [1] | 0: no ground truth touches the mission (every campaign) |
+| `SPEED` [`carrier.speed`], `CARRIER_YAW`, `WORLD` | simulation: the carrier's speed, its start heading in radians, another world file |
+| `BEACON_SIGMA_M`, `BEACON_RATE_HZ`, `BEACON_LATENCY_S` | the simulated fix's noise, rate and latency [`beacon.*`] |
+| `I_ON_AIM` [`control.i_on_aim_only`] | 1: integrate only while the aim marker is in view |
+| `BLANK_BELOW` [0] | test only: drop every detection below this altitude in the descent (the loss rule's test) |
+| `CAMPAIGN_DIR` [results/campaign], `ROS_SETUP`, `ROS_WS` | `campaign.sh` and `run.sh` paths |
 
-What the in-flight numbers mean for the loop: at the hover altitude the 150 mm marker flies the
-vehicle, the aim marker takes over around 1.5 m, and the agreement between markers in the air is
-inside the campaign's landing error. Not yet done on hardware: the position feed to the
-autopilot (`EV=1`, the markers as the indoor position source; needs `EKF2_GPS_CTRL 0`,
-`EKF2_HGT_REF 3` on the vehicle), the hover on the pilot's Offboard switch (`MISSION=hover`),
-and the landing (`MISSION=land`). Found on the way: `SYS_USB_AUTO` must be 2 for MAVLink on
-the Pixhawk's USB, and Ubuntu's ModemManager must be removed from the Pi or it holds the port.
+## Tools
 
-## Then and now
+| tool | what |
+|---|---|
+| `selftest.py` | everything checkable without a simulator; run before the first flight |
+| `score.py <dir>` | a directory of simulated runs: centre to marker at first contact, skids in the capture area |
+| `campaign_figures.py <dir> <out>` | touchdown panels per law and per approach on common axes, plus `summary.md` |
+| `footprint.py <dir> <out>` | deck-scale footprints and distributions for a straight/turning campaign |
+| `cam_check.py [source] [s]` | camera bring-up on the vehicle: frame rate, detections, fx from a marker at a known range, motion limit |
+| `camera_figures.py` | the lab camera's decode floor and motion-blur limit, from the 2026-10-06 measurements |
+| `carrier_check.py` | the simulated carrier does what it is told and reports it: speed, yaw rate, odometry |
+| `sysid_fit.py <velstep.csv>` | fits the plant to a `MISSION=velstep` run and gives the phase margin of the current gain |
+| `gen_vehicle.py`, `gen_carrier.py` | the vehicle and carrier models from `config.yaml`; `run.sh` runs both before every flight |
+| `print_markers.py`, `layout_figure.py` | the marker sheets at true size and the layout instruction in `docs/print/` |
+| `banner.py`, `trajectory_panel.py`, `make_video.sh` | the presentation clip from a recorded run |
+| `campaign.sh` | the batch runner |
 
-`docs/figures/touchdown/` holds the skid footprints of Gupta's MPC (v0 deck with the
-funnel), the previous repo's P + feedforward (v1 deck, old measurement chain), this stack's
-PI with the carrier's velocity reported (`pi_reported_*`, the ideal-channel bound) and with
-it estimated from the markers (`pi_*`) as separate panels on identical axes, each scored
-against its own aim point. The MPC's prediction ran on a vision-based velocity estimate, so
-`mpc_*` against `pi_*` is the comparison on equal information: 55 / 279 mm against 15 / 26 mm. MPC:
-straight 55 mm with 4 of 10 runs never reaching the deck, turning 279 mm with 6 of 10;
-P + feedforward: 14 / 149 mm; PI here: 15 / 15 mm, both skids inside the capture area in
-20 of 20. Rendered by `tools/compare_then_now.py` in the archived repository.
+## Results
+
+| campaign | n | result |
+|---|---|---|
+| simulation, carrier velocity reported, P / PI / PID, straight and turning (2026-10-02) | 60 | 10 / 15 / 13 mm straight, 33 / 15 / 23 mm turning, 60 of 60 captured |
+| simulation, velocity estimated from the markers (2026-10-07) | 60 | PID 7 mm straight, PI 26 mm turning, 60 of 60 |
+| simulation, ROS 2 chain, three laws, four approaches (2026-10-13) | 96 | away, turning, crossing 72 of 72; head-on 1 of 24 with the marker estimate, 6 of 6 with the fix's velocity |
+| lab, static board (2026-10-13) | 2 | hold within 9 cm, descent within 5 cm, closed loop to 0.27 m |
+| lab, board dragged on a cord (2026-10-13) | 1 | following within 18 cm for 20 s, descent within 11 cm |
+| lab, turning board (2026-10-13) | 1 | landed |
+
+Figures: `docs/figures/approaches` (the 96-landing campaign), `touchdown` (this stack against
+the previous ones on identical axes), `footprint` (the 2 October campaign), `camera` (the lab
+lens). Every intermediate finding, with its date, is in `docs/log.md`; the rules they produced
+are in `docs/decisions.md`, which also lists what is open.
 
 ## Credits
 
-The marker handover - a terminal marker at the aim point, larger ones for range - and
-the r1_rover-as-carrier concept come from Gupta's earlier work on this project.
+The marker handover, a terminal marker at the aim point with larger ones for range, and the
+rover-as-carrier concept come from Gupta's earlier work on this project.
