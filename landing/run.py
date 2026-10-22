@@ -219,7 +219,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                       and t - last_req > 10.0):
                     px4.offboard(); auto_armed = False; last_req = t
                     print(f'[run] markers for {auto_s:.0f} s while hovering at {alt:.2f} m: requesting OFFBOARD', flush=True)
-                if px4.offboard_active:
+                if px4.offboard_active and px4.armed:          # Offboard left over from the last landing, disarmed on the deck, is not a hand-over
                     desc = control.Descent(alt, float('inf') if mission == 'hover' else track_s, g('descent.rate'), cutoff)
                     fb.reset(); phase, t_phase = 'track', time.time(); yaw_fix = geometry.yaw_of(q) if yaw_hold else None
                     print(f'[run] OFFBOARD at {alt:.2f} m: {"holding over the aim point" if mission == "hover" else "tracking, then descending"}', flush=True)

@@ -53,7 +53,7 @@ class Lock(Node):
         self.auto, self.closed = auto, False
         self.create_subscription(String, '/landing/phase', self.on_phase, 10)
         self.create_timer(0.5, self.poll)
-        self.get_logger().info(f'lock bars: {self.send("?")}, auto {"on" if auto else "off"}')
+        self.poll(); self.get_logger().info(f'lock bars: {self.send("?")}, {"closed" if self.closed else "open"}, auto {"on" if auto else "off"}')
 
     def send(self, cmd):
         with self.lock:
@@ -75,7 +75,12 @@ class Lock(Node):
             self.closed = self.send('open') in ('unknown command', 'no answer')
 
     def poll(self):
-        self.state.publish(String(data=self.send('?')))
+        st = self.send('?')                                    # "A 150.0 mm  B 150.0 mm  idle"
+        self.state.publish(String(data=st))
+        try:
+            self.closed = max(float(st.split()[1]), float(st.split()[4])) > 1.0   # the bars' own position, not memory
+        except (IndexError, ValueError):
+            pass
 
 
 def main():
