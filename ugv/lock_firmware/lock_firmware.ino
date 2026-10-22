@@ -20,7 +20,7 @@ const bool  INVERT[2] = {false, true};                     // flip if a bar runs
 const float R_SENSE     = 0.11f;                           // BTT TMC2209 V1.3 sense resistor
 const int   CURRENT_MA  = 900;                             // RMS motor current, set in software (the pot is ignored)
 const int   MICROSTEPS  = 16;
-const bool  SPREADCYCLE = true;                            // torque at speed; false = StealthChop, quiet
+const bool  SPREADCYCLE = false;                          // StealthChop, the setting that runs at 12 mm/s on the bench; true = SpreadCycle, torque at speed
 
 const float STEPS_PER_MM = 200.0f * MICROSTEPS / 2.0f;     // 2 mm lead
 const float SPEED_MM_S   = 12.0;
