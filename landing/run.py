@@ -72,6 +72,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     ff = os.environ.get('FF', '0' if HW else '1')   # feedforward: 1 the marker estimate, 0 none (the vehicle's default indoors, where the
     # autopilot's frame rides on the markers and the estimate can only add its lag), fix the beacon fix's velocity, gated
     seen_since, auto_armed, last_req, yaw_fix = None, True, -1e9, None    # the rule arms itself once the markers have been away
+    armed_prev = None                                      # HW: arming on the deck tells the carrier to open its bars
     last_ed = float('inf')                                 # HW: the camera's height above the deck at the last detection
     u_last, t_loss, u_hold, alt_loss, ed_hist = np.zeros(2), None, None, None, []   # ed_hist: the camera height over the last 2 s
     blank = float(os.environ.get('BLANK_BELOW', '0'))      # test only: drop every detection while the vehicle is below this altitude
@@ -198,6 +199,10 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
 
         # ---------------- phases
         if HW and mission in ('hover', 'land'):
+            if px4.armed and armed_prev is False:
+                state and state.publish('takeoff', od, e)      # the carrier's lock opens on this; the bars take ~13 s
+                print('[run] armed: takeoff reported to the carrier - wait for its bars to open', flush=True)
+            armed_prev = bool(px4.armed)
             if phase in ('connect', 'manual'):
                 # the pilot flies; stream the command the loop would give, so the switch to
                 # Offboard is accepted and seamless. Without a marker: hold here.
