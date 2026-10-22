@@ -37,9 +37,10 @@ FIX = os.environ.get('FIX', 'gz')                           # 'ros': the carrier
 HW = os.environ.get('HW', '0') == '1'                       # the real vehicle: no Gazebo in the process
 if LINK == 'ros':
     from .io_px4_ros import Px4
-    from . import io_ros
 else:
     from .io_px4 import Px4
+if LINK == 'ros' or FIX == 'ros' or os.environ.get('STATE') == 'ros':
+    from . import io_ros                                    # the ROS 2 side beside a MAVLink link: the fix in, the state out
 if HW:
     from .io_real import Camera
 else:
