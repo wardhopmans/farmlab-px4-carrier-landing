@@ -73,7 +73,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     # autopilot's frame rides on the markers and the estimate can only add its lag), fix the beacon fix's velocity, gated
     seen_since, auto_armed, last_req, yaw_fix = None, True, -1e9, None    # the rule arms itself once the markers have been away
     last_ed = float('inf')                                 # HW: the camera's height above the deck at the last detection
-    u_last, t_loss, u_hold, alt_loss = np.zeros(2), None, None, None
+    u_last, t_loss, u_hold, alt_loss, ed_hist = np.zeros(2), None, None, None, []   # ed_hist: the camera height over the last 2 s
     blank = float(os.environ.get('BLANK_BELOW', '0'))      # test only: drop every detection while the vehicle is below this altitude
     do_check = os.environ.get('CHECK', '1') != '0'      # CHECK=0: no ground truth touches the mission
     print(f'[run] law {law}  k {k}  ti {g("control.ti")}  td {g("control.td")}  tau_ff {tau_ff}  mission {mission}')
@@ -244,10 +244,15 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                         u_d = -0.3 if (phase == 'descend' and look) else desc.rate; px4.send_velocity(u[0], u[1], u_d, yaw_cmd)
                     if phase == 'track' and alt_cmd is None:
                         phase = 'descend'; print(f'[run] descending at {desc.rate} m/s', flush=True)
-                    if (phase == 'descend' and e is None and est.age(t_sim) > 1.5 and last_ed < 0.35 and alt < 0.5
-                            and px4.armed and t - last_req > 2.0):
-                        px4.disarm(); last_req = t     # on the deck: the markers left the frame at leg height and the height stalled
-                        print(f'[run] on the deck (markers gone at {last_ed:.2f} m, height {alt:.2f} m): disarming', flush=True)
+                    # on the deck, two ways: the markers left the frame at leg height, or - a centred landing keeps the
+                    # 50 mm marker in view - the camera's height above it has stopped falling while a descent is commanded
+                    ed_hist = [h for h in ed_hist + ([(t_sim, e[2])] if phase == 'descend' and e is not None else []) if t_sim - h[0] <= 2.0]
+                    stalled = (phase == 'descend' and alt_cmd is None and e is not None and e[2] < 0.35 and len(ed_hist) > 1
+                               and ed_hist[0][0] <= t_sim - 1.8 and max(h[1] for h in ed_hist) - min(h[1] for h in ed_hist) < 0.03)
+                    gone = phase == 'descend' and e is None and est.age(t_sim) > 1.5 and last_ed < 0.35
+                    if (gone or stalled) and alt < 0.5 and px4.armed and t - last_req > 2.0:
+                        px4.disarm(); last_req = t
+                        print(f'[run] on the deck ({"markers gone at" if gone else "camera height stalled at"} {last_ed:.2f} m, height {alt:.2f} m): disarming', flush=True)
                     if phase == 'descend' and not px4.armed:
                         print(f'[run] TOUCHDOWN: the autopilot disarmed on the deck at alt {alt:.2f} m', flush=True)
                         state and state.publish('touchdown', od, e)      # the carrier's lock listens for this
