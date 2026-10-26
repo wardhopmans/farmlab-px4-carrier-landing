@@ -25,7 +25,7 @@ const bool  SPREADCYCLE = false;                          // StealthChop, the se
 const float STEPS_PER_MM = 200.0f * MICROSTEPS / 2.0f;     // 2 mm lead
 const float SPEED_MM_S   = 12.0;
 const float ACCEL_MM_S2  = 200.0;
-const float STROKE_MM    = 150.0;                          // open -> closed travel per bar, set after measuring
+const float STROKE_MM    = 95.0;                           // open -> closed travel per bar, measured on the carrier 2026-10-27
 // ------------------------------------------------
 
 FastAccelStepperEngine engine;
