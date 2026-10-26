@@ -4,7 +4,7 @@
 <out>/law_<p|pi|pid>: every landing of that law, marker shape by approach.
 <out>/approach_<away|turning|headon|crossing|winding>: every landing of that approach, colour by law.
 All panels share the same axes (centimetres from the aim point, carrier frame: along, across),
-the 50 mm marker at the origin, the capture rectangle in black. No text inside the panels;
+the 50 mm marker at the origin, the capture rectangle in black. A minimal legend in each panel;
 <out>/summary.md carries the numbers (captures, median and 95th-percentile offset, heading).
 
     usage: campaign_figures.py [results/campaign] [docs/figures/approaches] [half_width_cm]
@@ -64,7 +64,8 @@ def main(d='results/campaign', out='docs/figures/approaches', half=30.0):
         for ap, mk in APPROACHES:
             pts = [r for r in runs if r['law'] == law and r['approach'] == ap and not r['miss']]
             if pts:
-                ax.scatter([r['x'] for r in pts], [r['y'] for r in pts], s=28, c=colour, marker=mk, alpha=0.8, lw=0.5, ec='k', zorder=3)
+                ax.scatter([r['x'] for r in pts], [r['y'] for r in pts], s=28, c=colour, marker=mk, alpha=0.8, lw=0.5, ec='k', zorder=3, label=ap)
+        ax.legend(title=label, fontsize=7, title_fontsize=8, loc='upper left', bbox_to_anchor=(0.0, 0.92), frameon=False)
         save(fig, os.path.join(out, f'law_{law}'))
     for ap, _ in APPROACHES:
         if not any(r['approach'] == ap for r in runs): continue
@@ -72,7 +73,8 @@ def main(d='results/campaign', out='docs/figures/approaches', half=30.0):
         for law, label, colour, mk in LAWS:
             pts = [r for r in runs if r['law'] == law and r['approach'] == ap and not r['miss']]
             if pts:
-                ax.scatter([r['x'] for r in pts], [r['y'] for r in pts], s=28, c=colour, marker=mk, alpha=0.8, lw=0.5, ec='k', zorder=3)
+                ax.scatter([r['x'] for r in pts], [r['y'] for r in pts], s=28, c=colour, marker=mk, alpha=0.8, lw=0.5, ec='k', zorder=3, label=label)
+        ax.legend(title=ap, fontsize=7, title_fontsize=8, loc='upper left', bbox_to_anchor=(0.0, 0.92), frameon=False)
         save(fig, os.path.join(out, f'approach_{ap}'))
     lines = ['| law | approach | n | captured | median offset mm | 95th pct mm | mean heading deg |', '|---|---|---|---|---|---|---|']
     for law, label, _, _ in LAWS:
