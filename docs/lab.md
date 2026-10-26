@@ -12,6 +12,8 @@ what the flights so far found is in `log.md`.
   to a rigid board: paper lifts and spins in the downwash. Laid out as `docs/print/layout.png`,
   every marker's top edge pointing along the carrier's forward direction. Marker positions and
   sizes are `markers:` in `config.yaml`; a real deck with other positions changes those lines only.
+  Another deck is another list: `MARKERS=markers_avular` in front of the command selects the two-marker
+  layout of the proof-of-concept carrier; `rot` on a marker says how far its top edge is turned from forward.
 - `tools/selftest.py` on the Pi after a `git pull`.
 - The pilot's switches: Offboard on switch 5, the mode switch on channel 7 (Manual, Altitude,
   Position), kill on 9, arm on 10. Taking the vehicle back from Offboard: switch 5 up and down

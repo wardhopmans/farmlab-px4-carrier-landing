@@ -52,9 +52,9 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     fx, cx, cy = g('camera.fx'), g('camera.cx'), g('camera.cy')
     # every marker in view estimates the aim point through its lever arm, rotated by the
     # carrier's heading; the estimates are fused by pixel size squared (no preferred marker)
-    markers = {int(m['id']): m for m in g('markers')}
+    markers = {int(m['id']): m for m in g(os.environ.get('MARKERS', 'markers'))}   # MARKERS=markers_avular: another deck's list
     aim_id = next(i for i, m in markers.items() if m.get('aim'))
-    aim = (g('aim.x'), g('aim.y'))
+    aim = (markers[aim_id]['x'], markers[aim_id]['y'])     # the aim point IS the terminal marker
     order = [aim_id] + [i for i in markers if i != aim_id]
     cam_xyz, skid_drop, deck_top = g('vehicle.cam_xyz'), g('vehicle.skid_drop'), g('vehicle.deck_top')
     k, max_age = g('control.k'), g('control.vision_max_age')
@@ -169,7 +169,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             ws, es, cs, ss = [], [], 0.0, 0.0
             for i, (u_px, v_px, s_px, up_u, up_v) in seen.items():
                 mk = markers[i]
-                ps = geometry.marker_heading_ned(u_px, v_px, up_u, up_v, q, fx)     # the deck's heading, from this marker
+                ps = geometry.marker_heading_ned(u_px, v_px, up_u, up_v, q, fx) - math.radians(mk.get('rot', 0))   # the deck's heading, from this marker
                 lv = geometry.carrier_to_ned(mk['x'] - aim[0], mk['y'] - aim[1], ps)
                 es.append(geometry.marker_offset_ned(u_px, v_px, s_px, q, fx, mk['size'], cam_xyz) - np.array([lv[0], lv[1], 0.0]))
                 ws.append(s_px ** 2); cs += ws[-1] * math.cos(ps); ss += ws[-1] * math.sin(ps)
@@ -284,7 +284,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 if fresh and len(last_vis) > 1:
                     pts = []
                     for i, (u_, v_, s_, uu, vv) in last_vis.items():
-                        ps = geometry.marker_heading_ned(u_, v_, uu, vv, q, fx)
+                        ps = geometry.marker_heading_ned(u_, v_, uu, vv, q, fx) - math.radians(markers[i].get('rot', 0))
                         lv = geometry.carrier_to_ned(markers[i]['x'] - aim[0], markers[i]['y'] - aim[1], ps)
                         pts.append(geometry.marker_offset_ned(u_, v_, s_, q, fx, markers[i]['size'], cam_xyz)[:2] - lv)
                     agree = f'  markers agree on the aim within {max(np.linalg.norm(a - b) for a in pts for b in pts) * 100:.0f} cm'
