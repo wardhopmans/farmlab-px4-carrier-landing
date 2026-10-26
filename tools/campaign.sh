@@ -3,6 +3,7 @@
 # both motions. A heading sets the carrier's start direction (3.14159: toward the vehicle).
 #   usage: campaign.sh [n] ["pi 0.0" "pi 0.15" "pi 0.0 3.14159" ...]  -> <dir>/<law>_yaw<rate>[_hdg<h>]_rNN.csv
 #   CAMPAIGN_DIR=<dir> (default results/campaign); LINK and FIX pass through to run.sh
+#   RANDOM_TURNS=1: the yaw rate is the carrier's MAXIMUM; it redraws its yaw rate every 5 s, seeded by the run number
 # Resumable: a cell with a contact record is skipped. CHECK=0: no ground truth in the
 # mission. Plant identification is separate: MISSION=velstep ./run.sh out.csv
 set -u
@@ -14,7 +15,7 @@ for cell in "${CELLS[@]}"; do
   for i in $(seq 1 $N); do
     tag=$(printf "%s_yaw%s%s_r%02d" "$law" "${yaw/./p}" "${hdg:+_hdg${hdg/./p}}" "$i")
     [ -f "$DIR/${tag}_contact.json" ] && { echo "$tag: done"; continue; }
-    CHECK=0 CARRIER_YAW="$hdg" "$HERE/run.sh" "$DIR/$tag.csv" "$yaw" - "$law" > "/tmp/cp_$tag.out" 2>&1
+    CHECK=0 CARRIER_YAW="$hdg" RANDOM_TURNS="${RANDOM_TURNS:+$i}" "$HERE/run.sh" "$DIR/$tag.csv" "$yaw" - "$law" > "/tmp/cp_$tag.out" 2>&1
     echo "$tag: $(grep -oE 'TOUCHDOWN.*|MISS.*|ABORT.*' /tmp/cp_$tag.out | head -1 | cut -c1-60)"
   done
 done

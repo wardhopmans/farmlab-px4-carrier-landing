@@ -24,7 +24,7 @@ secs = float(sys.argv[3]) if len(sys.argv) > 3 else 8.0
 
 env = dict(os.environ, GZ_IP='127.0.0.1',
            GZ_SIM_RESOURCE_PATH=f"{HERE}/../sim:{os.path.expanduser('~/PX4-Autopilot/Tools/simulation/gz/models')}")
-gz = subprocess.Popen(['gz', 'sim', '-r', '-s', '--verbose=0', f'{HERE}/../sim/world.sdf'],
+gz = subprocess.Popen(['gz', 'sim', '-r', '-s', '--headless-rendering', '--verbose=0', f'{HERE}/../sim/world.sdf'],
                       env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(6)
 try:

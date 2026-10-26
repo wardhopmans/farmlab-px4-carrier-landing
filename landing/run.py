@@ -79,6 +79,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     do_check = os.environ.get('CHECK', '1') != '0'      # CHECK=0: no ground truth touches the mission
     print(f'[run] law {law}  k {k}  ti {g("control.ti")}  td {g("control.td")}  tau_ff {tau_ff}  mission {mission}')
     v_fwd = float(os.environ.get('SPEED', g('carrier.speed'))); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
+    turns = os.environ.get('RANDOM_TURNS')               # "<seed>": the carrier redraws its yaw rate every 5 s, uniform within +-w, so
+    w_at = lambda t: float(np.random.default_rng(int(turns) * 1000 + int(t // 5)).uniform(-w, w)) if turns else w   # each run winds differently
     beacon = (beacon_sigma if beacon_sigma is not None else float(os.environ.get('BEACON_SIGMA_M', g('beacon.sigma_m'))),
               float(os.environ.get('BEACON_RATE_HZ', g('beacon.rate_hz'))),
               float(os.environ.get('BEACON_LATENCY_S', g('beacon.latency_s'))))
@@ -316,7 +318,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
         elif phase == 'transit':
             # The carrier is already moving. Fly to its beacon fix; once a marker decodes
             # within switch_dist of the fix, the camera takes over and the fix is not used again.
-            HW or gz.drive(v_fwd, w)
+            HW or gz.drive(v_fwd, w_at(t_sim))
             if fix is not None:
                 lead = np.zeros(2)
                 if np.hypot(vf[0], vf[1]) > 0.2:                     # moving: its course gives the heading, so aim
@@ -341,7 +343,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 HW or gz.drive(0.0, 0.0); px4.land(); fh.close(); return 5
 
         elif phase == 'check':
-            HW or gz.drive(v_fwd, w)
+            HW or gz.drive(v_fwd, w_at(t_sim))
             # Close on the aim point with the VISION law first: acquisition happens up
             # to 3.5 m out, and a frame check regressed during that transit reads the
             # far-field, fast-moving case it was never designed for (e25 aborted on
@@ -381,7 +383,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     print(f'[run] tracking; carrier {v_fwd} m/s, yaw rate {w} rad/s')
 
         elif phase in ('track', 'descend'):
-            HW or gz.drive(v_fwd, w)
+            HW or gz.drive(v_fwd, w_at(t_sim))
             alt_cmd, want_closed = desc.step(t_sim, alt)      # simulation time: 15 s of track is 15 s
             closed = want_closed and e is not None
             if closed:
@@ -409,7 +411,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     t_phase = time.time(); phase = 'done'
 
         elif phase == 'done':
-            HW or gz.drive(v_fwd, w)
+            HW or gz.drive(v_fwd, w_at(t_sim))
             px4.send_velocity(vc[0], vc[1], 0.3, yaw_cmd)
             if time.time() - t_phase > 2.0:
                 HW or gz.drive(0.0, 0.0); px4.land(); fh.close()
