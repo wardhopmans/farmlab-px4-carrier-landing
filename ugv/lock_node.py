@@ -6,10 +6,10 @@ or over WiFi (UDP, the address the firmware prints at boot).
 
 Services (std_srvs/Trigger): /carrier/lock/home, /carrier/lock/close, /carrier/lock/open.
 Topic /carrier/lock/state (String): the firmware's answer to `?`, twice a second.
---auto: close once when the landing's phase (/landing/phase) reports touchdown, the drone's own
-declaration of contact, and open once when it reports takeoff, the drone armed and spinning while
-still held; a deck contact switch is to become the second condition for closing. Only the
-transition counts: repeats of a phase do nothing. With several vehicles the topics carry
+--auto: close when the landing's phase (/landing/phase) changes to touchdown, the drone's own
+declaration of contact, and open when it changes to takeoff, the drone armed while still held; a deck
+contact switch is to become the second condition for closing. The word is always sent on the change:
+a move to where the bars already are is a no-op, so a stale position count can never suppress it. With several vehicles the topics carry
 namespaces and the first claimant owns the lock until it opens.
 """
 import argparse, socket, sys, threading, time
@@ -36,7 +36,12 @@ class Udp:
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); self.s.settimeout(0.5)
 
     def ask(self, cmd):
-        self.s.sendto((cmd + '\n').encode(), self.addr)
+        self.s.setblocking(False)
+        try:
+            while self.s.recv(256): pass                           # a late reply to an earlier command is not this answer
+        except BlockingIOError:
+            pass
+        self.s.settimeout(0.5); self.s.sendto((cmd + '\n').encode(), self.addr)
         try:
             return self.s.recv(256).decode(errors='replace').strip()
         except socket.timeout:
@@ -50,7 +55,7 @@ class Lock(Node):
         self.state = self.create_publisher(String, '/carrier/lock/state', 10)
         for name in ('home', 'close', 'open'):
             self.create_service(Trigger, f'/carrier/lock/{name}', lambda rq, rs, n=name: self.serve(n, rs))
-        self.auto, self.closed = auto, False
+        self.auto, self.closed, self.phase = auto, False, None
         self.create_subscription(String, '/landing/phase', self.on_phase, 10)
         self.create_timer(0.5, self.poll)
         self.poll(); self.get_logger().info(f'lock bars: {self.send("?")}, {"closed" if self.closed else "open"}, auto {"on" if auto else "off"}')
@@ -65,14 +70,12 @@ class Lock(Node):
         return rs
 
     def on_phase(self, m):
-        if not self.auto:
+        if not self.auto or m.data == self.phase:                 # only a change of phase counts
             return
-        if m.data in ('touchdown', 'done') and not self.closed:
-            self.get_logger().info('touchdown reported: closing the bars')
-            self.closed = self.send('close') not in ('unknown command', 'no answer')
-        elif m.data == 'takeoff' and self.closed:
-            self.get_logger().info('takeoff reported: opening the bars')
-            self.closed = self.send('open') in ('unknown command', 'no answer')
+        self.phase = m.data
+        word = {'touchdown': 'close', 'done': 'close', 'takeoff': 'open'}.get(m.data)
+        if word:                                                   # always sent: the move is a no-op when the bars are there already
+            self.get_logger().info(f'{m.data} reported: {word} -> {self.send(word)}')
 
     def poll(self):
         st = self.send('?')                                    # "A 150.0 mm  B 150.0 mm  idle"
