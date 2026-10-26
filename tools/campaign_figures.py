@@ -2,7 +2,7 @@
 """Touchdown figures for a campaign over laws and carrier approaches, one minimal panel per file.
 
 <out>/law_<p|pi|pid>: every landing of that law, marker shape by approach.
-<out>/approach_<away|turning|headon|crossing>: every landing of that approach, colour by law.
+<out>/approach_<away|turning|headon|crossing|winding>: every landing of that approach, colour by law.
 All panels share the same axes (centimetres from the aim point, carrier frame: along, across),
 the 50 mm marker at the origin, the capture rectangle in black. No text inside the panels;
 <out>/summary.md carries the numbers (captures, median and 95th-percentile offset, heading).
@@ -21,11 +21,12 @@ from landing import config
 C = config.load(); g = lambda d: config.get(C, d)
 CAP = (g('mechanism.capture_x'), g('mechanism.capture_y'))
 LAWS = [('p', 'P', '#1f77b4', 'o'), ('pi', 'PI', '#d62728', 's'), ('pid', 'PID', '#2ca02c', '^')]
-APPROACHES = [('away', 'o'), ('turning', 's'), ('headon', '^'), ('crossing', 'D')]
+APPROACHES = [('away', 'o'), ('turning', 's'), ('headon', '^'), ('crossing', 'D'), ('winding', 'v')]
 plt.rcParams.update({'font.size': 10, 'axes.labelsize': 11})
 
 
 def approach_of(tag):
+    if '_rnd' in tag: return 'winding'            # RANDOM_TURNS: the yaw rate redrawn every 5 s within the cell's maximum
     if '_hdg3p14' in tag: return 'headon'
     if '_hdg1p57' in tag: return 'crossing'
     return 'turning' if '_yaw0p15' in tag else 'away'
@@ -58,6 +59,7 @@ def save(fig, stem):
 def main(d='results/campaign', out='docs/figures/approaches', half=30.0):
     runs = load(d); os.makedirs(out, exist_ok=True); half = float(half)
     for law, label, colour, _ in LAWS:
+        if not any(r['law'] == law for r in runs): continue          # no empty panels
         fig, ax = panel(half)
         for ap, mk in APPROACHES:
             pts = [r for r in runs if r['law'] == law and r['approach'] == ap and not r['miss']]
@@ -65,6 +67,7 @@ def main(d='results/campaign', out='docs/figures/approaches', half=30.0):
                 ax.scatter([r['x'] for r in pts], [r['y'] for r in pts], s=28, c=colour, marker=mk, alpha=0.8, lw=0.5, ec='k', zorder=3)
         save(fig, os.path.join(out, f'law_{law}'))
     for ap, _ in APPROACHES:
+        if not any(r['approach'] == ap for r in runs): continue
         fig, ax = panel(half)
         for law, label, colour, mk in LAWS:
             pts = [r for r in runs if r['law'] == law and r['approach'] == ap and not r['miss']]

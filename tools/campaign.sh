@@ -13,7 +13,7 @@ DIR=${CAMPAIGN_DIR:-$HERE/results/campaign}; mkdir -p "$DIR"
 for cell in "${CELLS[@]}"; do
   set -- $cell; law=$1; yaw=$2; hdg=${3:-}
   for i in $(seq 1 $N); do
-    tag=$(printf "%s_yaw%s%s_r%02d" "$law" "${yaw/./p}" "${hdg:+_hdg${hdg/./p}}" "$i")
+    tag=$(printf "%s_yaw%s%s%s_r%02d" "$law" "${yaw/./p}" "${hdg:+_hdg${hdg/./p}}" "${RANDOM_TURNS:+_rnd}" "$i")
     [ -f "$DIR/${tag}_contact.json" ] && { echo "$tag: done"; continue; }
     CHECK=0 CARRIER_YAW="$hdg" RANDOM_TURNS="${RANDOM_TURNS:+$i}" "$HERE/run.sh" "$DIR/$tag.csv" "$yaw" - "$law" > "/tmp/cp_$tag.out" 2>&1
     echo "$tag: $(grep -oE 'TOUCHDOWN.*|MISS.*|ABORT.*' /tmp/cp_$tag.out | head -1 | cut -c1-60)"
