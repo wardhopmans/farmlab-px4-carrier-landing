@@ -44,8 +44,13 @@ def load(d):
 
 
 def panel(half):
-    fig, ax = plt.subplots(figsize=(4.2, 4.2))
+    fig, ax = plt.subplots(figsize=(5.3, 4.2))
     ax.add_patch(Rectangle((-CAP[0] * 50, -CAP[1] * 50), CAP[0] * 100, CAP[1] * 100, fill=False, ec='k', lw=1.0, zorder=2))
+    ax.text(CAP[0] * 50 - 1, -CAP[1] * 50 + 1, f'capture area {CAP[0]*100:.0f} x {CAP[1]*100:.0f} cm', ha='right', va='bottom', fontsize=6.5, color='k')
+    sl, ss = C['vehicle']['skid_len'] * 100, C['vehicle']['skid_sep'] * 100     # the vehicle's skids, centred on the aim point, for scale
+    for y in (-ss / 2, ss / 2):
+        ax.plot([-sl / 2, sl / 2], [y, y], color='#999', lw=2.2, solid_capstyle='round', zorder=1)
+    ax.text(0, ss / 2 + 1, 'vehicle skids at a perfect landing', ha='center', va='bottom', fontsize=6.5, color='#777')
     ax.add_patch(Rectangle((-2.5, -2.5), 5, 5, fc='#dddddd', ec='#888', lw=0.8, zorder=1))
     ax.set_aspect('equal'); ax.set_xlim(-half, half); ax.set_ylim(-half, half); ax.grid(alpha=0.2, lw=0.5)
     ax.set_xlabel('along the carrier, cm'); ax.set_ylabel('across, cm')
@@ -56,7 +61,7 @@ def save(fig, stem):
     fig.tight_layout(); fig.savefig(stem + '.png', dpi=200); fig.savefig(stem + '.pdf'); plt.close(fig)
 
 
-def main(d='results/campaign', out='docs/figures/approaches', half=30.0):
+def main(d='results/campaign', out='docs/figures/approaches', half=40.0):
     runs = load(d); os.makedirs(out, exist_ok=True); half = float(half)
     for law, label, colour, _ in LAWS:
         if not any(r['law'] == law for r in runs): continue          # no empty panels
@@ -65,7 +70,7 @@ def main(d='results/campaign', out='docs/figures/approaches', half=30.0):
             pts = [r for r in runs if r['law'] == law and r['approach'] == ap and not r['miss']]
             if pts:
                 ax.scatter([r['x'] for r in pts], [r['y'] for r in pts], s=28, c=colour, marker=mk, alpha=0.8, lw=0.5, ec='k', zorder=3, label=ap)
-        ax.legend(title=label, fontsize=7, title_fontsize=8, loc='upper left', bbox_to_anchor=(0.0, 0.92), frameon=False)
+        ax.legend(title=label, fontsize=7, title_fontsize=8, loc='upper left', bbox_to_anchor=(1.02, 1.0), frameon=False)
         save(fig, os.path.join(out, f'law_{law}'))
     for ap, _ in APPROACHES:
         if not any(r['approach'] == ap for r in runs): continue
@@ -74,7 +79,7 @@ def main(d='results/campaign', out='docs/figures/approaches', half=30.0):
             pts = [r for r in runs if r['law'] == law and r['approach'] == ap and not r['miss']]
             if pts:
                 ax.scatter([r['x'] for r in pts], [r['y'] for r in pts], s=28, c=colour, marker=mk, alpha=0.8, lw=0.5, ec='k', zorder=3, label=label)
-        ax.legend(title=ap, fontsize=7, title_fontsize=8, loc='upper left', bbox_to_anchor=(0.0, 0.92), frameon=False)
+        ax.legend(title=ap, fontsize=7, title_fontsize=8, loc='upper left', bbox_to_anchor=(1.02, 1.0), frameon=False)
         save(fig, os.path.join(out, f'approach_{ap}'))
     lines = ['| law | approach | n | captured | median offset mm | 95th pct mm | mean heading deg |', '|---|---|---|---|---|---|---|']
     for law, label, _, _ in LAWS:
