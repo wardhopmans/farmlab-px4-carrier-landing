@@ -12,3 +12,7 @@
 | PID | turning | 8 | 8 | 31 | 41 | 9.1 |
 | PID | headon | 8 | 1 | 22 | 22 | 0.4 |
 | PID | crossing | 8 | 8 | 20 | 32 | 1.6 |
+| MPC | away | 8 | 8 | 54 | 96 | 3.1 |
+| MPC | turning | 8 | 8 | 24 | 53 | 8.4 |
+| MPC | headon | 8 | 6 | 115 | 162 | 6.6 |
+| MPC | crossing | 8 | 6 | 142 | 177 | 4.4 |
