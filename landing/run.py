@@ -62,7 +62,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     yaw_slew = math.radians(g('control.yaw_rate_dps'))         # the turn onto the carrier's heading, rad/s
     law = law or g('control.law'); tau_ff = g('control.tau_ff')
     i_on_aim = os.environ.get('I_ON_AIM', '1' if g('control.i_on_aim_only') else '0') == '1'
-    fb = control.Feedback(k, law, g('control.ti'), g('control.td'), g('control.tau_d'), g('control.i_max'), g('control.i_band'))
+    fb = control.MPC() if law == 'mpc' else control.Feedback(k, law, g('control.ti'), g('control.td'), g('control.tau_d'), g('control.i_max'), g('control.i_band'))
     mission = os.environ.get('MISSION', 'land')         # 'velstep' re-identifies the plant; HW: 'observe' | 'hover' | 'land'
     ev = os.environ.get('EV', '0') == '1'               # feed the autopilot the vehicle's pose in the marker frame
     auto_s = float(os.environ.get('AUTO_OFFBOARD', '0')) and 2.0   # AUTO_OFFBOARD=1: request Offboard after 2 s of markers
@@ -132,7 +132,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
         t = time.time() - t0
         if px4.pos is None or px4.q is None:
             continue
-        pos = np.array(px4.pos); q = px4.q; alt = -pos[2]
+        pos = np.array(px4.pos); q = px4.q; alt = -pos[2]; fb.alt = alt   # the MPC's field-of-view bound follows the height
         t_sim = gz.sim_time()
         fix = fixsrc.fix_ned() if fixsrc else (None if HW else gz.beacon_fix_ned(*beacon))   # the carrier's position: all it sends
         od = est.state(t_sim)                           # velocity and heading, estimated from the markers
@@ -470,7 +470,7 @@ if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else 'results/run.csv'
     yr = float(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] != '-' else None   # carrier yaw rate, sim only
     sg = float(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3] != '-' else None   # beacon sigma, m
-    lw = sys.argv[4] if len(sys.argv) > 4 else None                                 # p | pi | pid
+    lw = sys.argv[4] if len(sys.argv) > 4 else None                                 # p | pi | pid | mpc
     try:
         rc = main(out, yr, sg, lw)
     except KeyboardInterrupt:

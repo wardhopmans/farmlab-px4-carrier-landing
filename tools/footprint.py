@@ -21,7 +21,7 @@ from landing import config
 C = config.load(); g = lambda d: config.get(C, d)
 AIM = (g('aim.x'), g('aim.y')); CAP = (g('mechanism.capture_x'), g('mechanism.capture_y'))
 PANEL = (1.090, 0.670, 0.230)
-LAWS = [('p', 'P', '#1f77b4'), ('pi', 'PI', '#d62728'), ('pid', 'PID', '#2ca02c')]
+LAWS = [('p', 'P', '#1f77b4'), ('pi', 'PI', '#d62728'), ('pid', 'PID', '#2ca02c'), ('mpc', 'MPC', '#7f7f7f')]
 MOTIONS = [('0p0', 'straight'), ('0p15', 'turning')]
 plt.rcParams.update({'font.size': 10, 'axes.labelsize': 11})
 

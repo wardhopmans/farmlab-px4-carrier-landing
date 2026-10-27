@@ -9,6 +9,7 @@ or from the differenced position fix, or left out indoors, where the autopilot's
 on the markers. k was set for a 50 degree phase margin against the identified plant
 (wn 4.0 rad/s, zeta 1.15, dead time 200 ms on this stack; 3.0 / 0.85 / 211 ms before).
 """
+import math
 import numpy as np
 
 
@@ -83,6 +84,37 @@ class Feedback:
                 self.e_prev, self.t_prev = e.copy(), t_det
             u = u + self.k * self.td * self.d
         return u
+
+
+class MPC:
+    """Gupta's tracker as a feedback term, on this stack's measurements: a quadratic programme over
+    N steps of the relative position x = -e with x[k+1] = x[k] + u_fb[k] dt, cost 14|x|^2 + 8|u_fb|^2
+    + 4|du|^2, a soft field-of-view bound on x and |u_fb| <= 1 m/s, as in the shipped controller
+    (horizon 20, dt 0.05). u = v_c + u_fb[0], so it is the same law structure with the P/PI/PID map
+    replaced by the argmin: the comparison on identical pixels, fusion and carrier estimate."""
+    def __init__(self, N=20, dt=0.05, fov_half_deg=21.0, u_max=1.0):
+        import cvxpy as cp
+        self.cp, self.N, self.dt, self.tan = cp, N, dt, math.tan(math.radians(fov_half_deg))
+        self.x0, self.u_prev, self.bound = cp.Parameter(2), cp.Parameter(2), cp.Parameter(nonneg=True)
+        X, U, S = cp.Variable((2, N + 1)), cp.Variable((2, N)), cp.Variable((2, N + 1), nonneg=True)
+        cons, cost = [X[:, 0] == self.x0], 0
+        for k in range(N):
+            cons += [X[:, k + 1] == X[:, k] + U[:, k] * dt, X[:, k + 1] <= self.bound + S[:, k + 1],
+                     X[:, k + 1] >= -self.bound - S[:, k + 1], U[:, k] <= u_max, U[:, k] >= -u_max]
+            cost += 14 * cp.sum_squares(X[:, k + 1]) + 8 * cp.sum_squares(U[:, k]) + 1000 * cp.sum(S[:, k + 1])
+            cost += 4 * cp.sum_squares(U[:, k] - (self.u_prev if k == 0 else U[:, k - 1]))
+        self.prob, self.U, self.alt = cp.Problem(cp.Minimize(cost), cons), U, 2.5
+        self.reset()
+
+    def reset(self):
+        self.u_last = np.zeros(2)
+
+    def step(self, e, t_det, dt, allow_i=True):
+        self.x0.value = -np.asarray(e, float); self.u_prev.value = self.u_last
+        self.bound.value = 0.9 * max(self.alt, 0.5) * self.tan
+        self.prob.solve(solver='OSQP', warm_start=True)
+        self.u_last = np.array(self.U.value[:, 0]) if self.U.value is not None else self.u_last
+        return self.u_last
 
 
 def centripetal_ned(v_n, v_e, yaw_rate_ned):

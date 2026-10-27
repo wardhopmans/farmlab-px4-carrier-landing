@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from landing import config
 C = config.load(); g = lambda d: config.get(C, d)
 CAP = (g('mechanism.capture_x'), g('mechanism.capture_y'))
-LAWS = [('p', 'P', '#1f77b4', 'o'), ('pi', 'PI', '#d62728', 's'), ('pid', 'PID', '#2ca02c', '^')]
+LAWS = [('p', 'P', '#1f77b4', 'o'), ('pi', 'PI', '#d62728', 's'), ('pid', 'PID', '#2ca02c', '^'), ('mpc', 'MPC', '#7f7f7f', 'D')]
 APPROACHES = [('away', 'o'), ('turning', 's'), ('headon', '^'), ('crossing', 'D'), ('winding', 'v')]
 plt.rcParams.update({'font.size': 10, 'axes.labelsize': 11})
 
