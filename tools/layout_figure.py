@@ -15,13 +15,14 @@ import cv2
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from landing import config
 C = config.load(); g = lambda d: config.get(C, d)
-aim = (g('aim.x'), g('aim.y'))
+MS = g(os.environ.get('MARKERS', 'markers'))                     # MARKERS=markers_avular: the two-marker deck
+aim = next((m['x'], m['y']) for m in MS if m.get('aim'))         # the aim point is the terminal marker
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def main(out='docs/print/layout.png'):
     fig, ax = plt.subplots(figsize=(8, 8))
-    for m in g('markers'):
+    for m in MS:
         sheet = m['size'] * 8 / 6 * 100                                  # cm, with the quiet zone
         ahead, left = (m['x'] - aim[0]) * 100, (m['y'] - aim[1]) * 100   # cm from the aim marker
         px, py = -left, ahead                                            # page: x = right, y = forward (up)
