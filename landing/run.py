@@ -54,9 +54,9 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     # carrier's heading; the estimates are fused by pixel size squared (no preferred marker)
     markers = {int(m['id']): m for m in g(os.environ.get('MARKERS', 'markers'))}   # MARKERS=markers_avular: another deck's list
     aim_id = next(i for i, m in markers.items() if m.get('aim'))
-    aim = (markers[aim_id]['x'], markers[aim_id]['y'])     # the aim point IS the terminal marker
     order = [aim_id] + [i for i in markers if i != aim_id]
     cam_xyz, skid_drop, deck_top = g('vehicle.cam_xyz'), g('vehicle.skid_drop'), g('vehicle.deck_top')
+    aim = config.aim(C, markers)                           # the lens lands on the terminal marker
     k, max_age = g('control.k'), g('control.vision_max_age')
     max_v = float(os.environ.get('MAX_V', g('control.max_v')))   # MAX_V=0.5 for the first flights indoors
     yaw_slew = math.radians(g('control.yaw_rate_dps'))         # the turn onto the carrier's heading, rad/s
@@ -403,13 +403,13 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             if gd is not None and gc is not None:
                 clear = (-gd[0][2] - skid_drop) - (-gc[0][2] + deck_top)
                 if clear <= 0.005 and contact is None:
-                    contact = _contact(t, gd, gc, q, C); contact['acquired'] = acquired
+                    contact = _contact(t, gd, gc, q, C, aim); contact['acquired'] = acquired
                     # v1 panel: 1.090 x 0.670 centred 0.230 m forward; 5 cm of skid may overhang
                     contact['miss'] = any(abs(x - 0.230) > 0.545 + 0.05 or abs(y) > 0.335 + 0.05
                                           for side in contact['skids'].values() for x, y in side)
                     with open(out[:-4] + '_contact.json', 'w') as cf:
                         json.dump(contact, cf, indent=1)
-                    print(f'[run] {"MISS" if contact["miss"] else "TOUCHDOWN"}  centre->marker '
+                    print(f'[run] {"MISS" if contact["miss"] else "TOUCHDOWN"}  centre->aim '
                           f'{contact["centre_to_marker_mm"]:.0f} mm, clearance {clear*1000:+.0f} mm')
                     t_phase = time.time(); phase = 'done'
 
@@ -442,7 +442,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             return 2
 
 
-def _contact(t, gd, gc, q, C):
+def _contact(t, gd, gc, q, C, aim):
     """Scoring geometry at first skid contact, in the carrier frame."""
     g = lambda d: config.get(C, d)
     dpos, dyaw = gd; cpos, cyaw = gc
@@ -455,7 +455,6 @@ def _contact(t, gd, gc, q, C):
             ends.append(geometry.to_carrier_frame(dpos + off, cpos, cyaw))
         skids[side] = ends
     centre = geometry.to_carrier_frame(dpos, cpos, cyaw)
-    aim = (g('aim.x'), g('aim.y'))
     return {'t': t, 'centre_xy': centre, 'aim_xy': list(aim), 'skids': skids,
             'centre_to_marker_mm': math.hypot(centre[0] - aim[0], centre[1] - aim[1]) * 1000,
             'heading_rel_carrier_deg': (math.degrees(geometry.yaw_of(q) - cyaw) + 180) % 360 - 180,

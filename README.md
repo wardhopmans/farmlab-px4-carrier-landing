@@ -141,7 +141,7 @@ set up: `ugv/beacon_node.py` has the simulated source only.
 `run.sh` starts Gazebo headless, PX4 SITL, the agent, generates the carrier and vehicle models
 from `config.yaml`, arms and takes off with PX4's commander, then runs `landing.run`. The
 simulator runs at about half real time on a laptop-class machine; everything in the loop is on
-simulation time. A run ends with `TOUCHDOWN centre->marker N mm` or `MISS`, and writes the
+simulation time. A run ends with `TOUCHDOWN centre->aim N mm` or `MISS`, and writes the
 contact record the scorer reads. For a presentation clip: `REC_DIR=<dir> REC_FPS=10 ./run.sh ...`,
 then `tools/banner.py`, `tools/trajectory_panel.py` and `tools/make_video.sh`.
 
