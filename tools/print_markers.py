@@ -60,7 +60,7 @@ def page(paper, marker_id, size_mm, tile=None):
 
 def main(out='docs/print'):
     os.makedirs(out, exist_ok=True)
-    mk = {m['id']: m['size'] * 1000 for m in config.get(config.load(), 'markers')}
+    mk = {m['id']: m['size'] * 1000 for m in config.get(config.load(), os.environ.get('MARKERS', 'markers'))}   # MARKERS=<list>: another deck
     big = max(mk, key=mk.get)
     with PdfPages(os.path.join(out, 'markers_A4.pdf')) as pdf:
         for i in sorted(mk, key=mk.get):
