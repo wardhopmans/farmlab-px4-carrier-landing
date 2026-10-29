@@ -2,6 +2,7 @@
 // The same words over USB serial and over WiFi (UDP):
 //   home | close | open | stop | a <mm> | b <mm> | v <mm/s> | acc <mm/s2> | i <mA> | scan | ?
 // Libraries: FastAccelStepper, TMCStepper. At boot the board prints its WiFi address on the serial monitor.
+// The BOOT button is the override: a press opens the bars, a press while they are open closes them.
 
 #include <FastAccelStepper.h>
 #include <TMCStepper.h>
@@ -14,6 +15,7 @@
 const int   UDP_PORT = 4210;
 const int   PIN_STEP[2] = {16, 18}, PIN_DIR[2] = {17, 19};
 const int   PIN_EN = 21;                                   // shared, active low
+const int   PIN_BUTTON = 0;                                // the BOOT button: override by hand, open (or close when open)
 const int   PIN_UART_RX = 23, PIN_UART_TX = 22;            // D23 to the bus directly, D22 through 1 kOhm
 const uint8_t ADDR[2] = {3, 1};                            // MS1/MS2: A both on 3.3 V, B MS1 on 3.3 V and MS2 on GND
 const bool  INVERT[2] = {false, true};                     // flip if a bar runs the wrong way
@@ -87,7 +89,7 @@ static String handle(String line) {
 
 void setup() {
   Serial.begin(115200);
-  pinMode(PIN_EN, OUTPUT); enable(false);
+  pinMode(PIN_EN, OUTPUT); enable(false); pinMode(PIN_BUTTON, INPUT_PULLUP);
   TMCSerial.begin(115200, SERIAL_8N1, PIN_UART_RX, PIN_UART_TX); delay(100);
   Serial.println(scanAddresses());
   for (int i = 0; i < 2; i++) Serial.println(setupDriver(i));
@@ -107,7 +109,11 @@ void setup() {
 }
 
 void loop() {
-  static bool moving = false;
+  static bool moving = false, pressed = false;
+  bool down = digitalRead(PIN_BUTTON) == LOW;              // the override: a press opens the bars; a press while open closes them
+  if (down && !pressed) { bool open = axis[0]->getCurrentPosition() < STEPS_PER_MM && axis[1]->getCurrentPosition() < STEPS_PER_MM;
+                          Serial.println(String("button: ") + handle(open ? "close" : "open")); }
+  pressed = down;
   bool now = axis[0]->isRunning() || axis[1]->isRunning();
   if (moving && !now) save();                              // a move ended: remember where the bars are
   moving = now;
