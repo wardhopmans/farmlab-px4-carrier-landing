@@ -75,15 +75,16 @@ markers_avular:         # the proof-of-concept carrier (2026-10-27), selected wi
                         # marker whose top edge is turned from forward, counter-clockwise positive; absent = 0
 
 vehicle:                # MEASURED  x500_mono_cam_down and x500_base model.sdf
-  # Camera position relative to base_link (PX4's body origin), FRD metres: x forward,
-  # y right, z DOWN. The lab vehicle carries it on the Pi plate under the body,
-  # between the skids and to one side. UNMEASURED PLACEHOLDER - replace with the
-  # three measured numbers.
+  # Camera position relative to base_link (PX4's body origin, the Pixhawk), FRD metres:
+  # x forward, y right, z DOWN. Lab vehicle 2026-10-30: lens 0.10 m ahead of the Pixhawk
+  # on the centre line, 0.08 m below it (from memory, confirm with a tape). The old
+  # placeholder [0, 0.05, 0.08] made the aim point swing 0.3 m during the turn onto the
+  # deck heading (a13, 29 Oct): the camera's true offset rotated with the yaw.
   # Trap, measured 2026-10-01: the x500 model's ORIGIN is at ground level, 0.24 m
   # below base_link, so a pose written model-relative lands 0.24 m lower than
   # intended. PX4's stock "0 0 .10" camera is therefore 14 cm UNDER the body plate,
   # not 10 cm above it. gen_vehicle.py poses the camera relative_to base_link.
-  cam_xyz: [0.000, 0.050, 0.080]
+  cam_xyz: [0.100, 0.000, 0.080]
   skid_len: 0.250       #   base_link_collision_3/4, along body x
   skid_sep: 0.264       #   centre to centre
   skid_drop: 0.227      #   underside below base_link
