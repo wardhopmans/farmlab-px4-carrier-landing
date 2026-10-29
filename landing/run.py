@@ -66,6 +66,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     mission = os.environ.get('MISSION', 'land')         # 'velstep' re-identifies the plant; HW: 'observe' | 'hover' | 'land'
     ev = os.environ.get('EV', '0') == '1'               # feed the autopilot the vehicle's pose in the marker frame
     auto_s = float(os.environ.get('AUTO_OFFBOARD', '0')) and 2.0   # AUTO_OFFBOARD=1: request Offboard after 2 s of markers
+    gate = float(os.environ.get('GATE', '0.35'))           # the hand-over accepts a hover within this fraction of the height off centre
     track_s = float(os.environ.get('TRACK_S', g('descent.track_s')))   # hold before the descent, s
     cutoff = float(os.environ.get('CUTOFF', 0.0 if HW else g('descent.cutoff_alt')))  # below it the loop is open; none on the vehicle (docs/decisions.md 2026-10-13)
     yaw_hold = os.environ.get('YAW_HOLD', '0') == '1'                   # HW: keep the heading of the hand-over instead of turning onto the deck's
@@ -214,7 +215,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 px4.send_velocity_alt(u[0], u[1], pos[2], yaw_cmd)
                 valid_since = None if not px4.xy_valid else (valid_since if valid_since is not None else t)
                 steady = (px4.armed and alt > 0.8 and e is not None and e[2] > 0.8 and px4.vel is not None
-                          and abs(px4.vel[2]) < 0.3 and px4.xy_valid and t - valid_since > 3.0 and np.hypot(e[0], e[1]) < 0.35 * e[2])
+                          and abs(px4.vel[2]) < 0.3 and px4.xy_valid and t - valid_since > 3.0 and np.hypot(e[0], e[1]) < gate * e[2])
                 if e is None:
                     seen_since, auto_armed = None, True            # markers gone: the rule may fire again later
                 elif seen_since is None or not steady:

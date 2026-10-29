@@ -165,6 +165,7 @@ The landing itself is one command on the Pi:
 | `MISSION` [land] | `land`; `hover` (vehicle: hold over the aim point for ever); `observe` (vehicle: the whole pipeline, nothing commanded); `velstep` (simulation: plant identification) |
 | `EV` [0] | 1: feed the autopilot the vehicle's pose in the marker frame, its position source indoors |
 | `AUTO_OFFBOARD` [0] | 1: request Offboard after 2 s of markers near the nadir in a steady hover with a valid EKF position; the pilot's switch overrides |
+| `GATE` [0.35] | how far off centre the hover may be for the request, as a fraction of the height |
 | `YAW_HOLD` [0] | 1: keep the hand-over heading instead of turning onto the deck's |
 | `FF` [1; 0 on the vehicle] | feedforward: `1` the marker estimate, `0` none, `fix` the fix stream's velocity, `gated` the estimate behind the `estimate.v_max` gate |
 | `TRACK_S` [`descent.track_s`] | seconds of hover before the descent |
