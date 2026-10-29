@@ -73,6 +73,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     # autopilot's frame rides on the markers and the estimate can only add its lag), fix the beacon fix's velocity, gated
     seen_since, auto_armed, last_req, yaw_fix = None, True, -1e9, None    # the rule arms itself once the markers have been away
     armed_prev = None                                      # HW: arming on the deck tells the carrier to open its bars
+    valid_since = None                                     # HW: the autopilot refuses Offboard on a position it has only just declared valid
     last_ed = float('inf')                                 # HW: the camera's height above the deck at the last detection
     u_last, t_loss, u_hold, alt_loss, ed_hist = np.zeros(2), None, None, None, []   # ed_hist: the camera height over the last 2 s
     blank = float(os.environ.get('BLANK_BELOW', '0'))      # test only: drop every detection while the vehicle is below this altitude
@@ -211,8 +212,9 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 phase = 'manual'
                 u = control.law(e[:2], np.zeros(2), k, max_v=max_v) if e is not None else np.zeros(2)
                 px4.send_velocity_alt(u[0], u[1], pos[2], yaw_cmd)
+                valid_since = None if not px4.xy_valid else (valid_since if valid_since is not None else t)
                 steady = (px4.armed and alt > 0.8 and e is not None and e[2] > 0.8 and px4.vel is not None
-                          and abs(px4.vel[2]) < 0.3 and px4.xy_valid and np.hypot(e[0], e[1]) < 0.35 * e[2])
+                          and abs(px4.vel[2]) < 0.3 and px4.xy_valid and t - valid_since > 3.0 and np.hypot(e[0], e[1]) < 0.35 * e[2])
                 if e is None:
                     seen_since, auto_armed = None, True            # markers gone: the rule may fire again later
                 elif seen_since is None or not steady:
