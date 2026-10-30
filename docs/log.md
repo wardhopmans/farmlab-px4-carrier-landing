@@ -279,3 +279,28 @@ An ESP32 with two TMC2209 drivers (UART: SpreadCycle, 900 mA, 1/16 steps) runs t
 `home | close | open` over USB serial and over WiFi (UDP 4210). `ugv/lock_node.py` bridges it
 on ROS 2 and closes on the drone's `touchdown`, opens on `takeoff`. Demonstrated end to end
 without the drone, the phase published by hand from the Pi over the hotspot.
+
+## 2026-10-30: the lens is not at the body origin
+
+Flight a13 (29 October, Avular carrier, static) swung 0.3 m east and back right after the
+hand-over. The log separates the causes: the roll/pitch term in the measured offset stayed under
+5 cm, so attitude timing is out; the swing tracks the 113° turn onto the deck heading, and a
+body-fixed camera offset fitted over the turn takes the residual from 103 to 17 mm. The lab
+camera sits 10 cm ahead of the Pixhawk; the config held the simulation placeholder. Because the
+marker on the carrier is placed for the lens, the aim point is now the terminal marker minus the
+lens offset (`config.aim`): the lens lands over the marker, the body origin behind it, and a turn
+moves nothing. Two campaigns on the same code, 8 runs per cell, median centre-to-aim and captures:
+
+| cell | PID, lens at origin | PID, lens 10 cm ahead | MPC, lens at origin | MPC, lens 10 cm ahead |
+|---|---|---|---|---|
+| straight | 6 mm, 8/8 | 13 mm, 8/8 | 65 mm, 8/8 | 76 mm, 8/8 |
+| turning | 27 mm, 8/8 | 25 mm, 8/8 | 71 mm, 8/8 | 45 mm, 8/8 |
+| crossing | 23 mm, 8/8 | 27 mm, 7/8 | 172 mm, 3/8 | 169 mm, 2/8 |
+| head-on | 5.9 m, 4/8 | 36 mm, 7/8 | 147 mm, 5/8 | 149 mm, 5/8 |
+| winding | 53 mm, 8/8 | 46 mm, 8/8 | 68 mm, 7/8 | 102 mm, 7/8 |
+
+`results/campaign_centre` and `results/campaign_lens`. Within the spread of eight runs the lens
+position changes nothing on a moving carrier; the head-on cell is volatile in both (every miss is
+a lost carrier, 3 to 39 m away). The ground-truth check phase (`CHECK=1`, the default of a single
+`run.sh`) parks the vehicle 0.8 m behind the carrier, outside the lab lens's 42° axis, and misses;
+campaigns run `CHECK=0`.

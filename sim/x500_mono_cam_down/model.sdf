@@ -7,7 +7,7 @@
          resolved to the right pose but its visual drew 0.3 m low. One link, one pose,
          same optics as PX4's stock mono_cam (1280x960, hfov 1.74, 30 Hz). -->
     <link name="camera_link">
-      <pose relative_to="base_link">0.000 -0.050 -0.080 0 1.5707 0</pose>
+      <pose relative_to="base_link">0.100 -0.000 -0.080 0 1.5707 0</pose>
       <inertial><mass>0.05</mass>
         <inertia><ixx>0.00004</ixx><iyy>0.00004</iyy><izz>0.00004</izz></inertia></inertial>
       <visual name="housing"><geometry><box><size>0.02 0.04 0.04</size></box></geometry>
