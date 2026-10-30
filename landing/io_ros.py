@@ -7,7 +7,7 @@ process with the PX4 link.
 import threading, time
 import rclpy
 from rclpy.node import Node
-from rclpy.executors import SingleThreadedExecutor
+from rclpy.executors import SingleThreadedExecutor, ExternalShutdownException
 from std_msgs.msg import String
 from geometry_msgs.msg import PointStamped, TwistStamped, Vector3Stamped
 
@@ -16,8 +16,15 @@ def _node(name):
     if not rclpy.ok():
         rclpy.init(args=None)
     n = Node(name); ex = SingleThreadedExecutor(); ex.add_node(n)
-    threading.Thread(target=ex.spin, daemon=True).start()
+    threading.Thread(target=_spin, args=(ex,), daemon=True).start()
     return n
+
+
+def _spin(ex):
+    try:
+        ex.spin()
+    except ExternalShutdownException:      # Ctrl-C shuts rclpy down under the executor: not an error
+        pass
 
 
 class CarrierFix:
