@@ -1,6 +1,6 @@
 // Lock bar drive: two TR8x2 axes, ESP32 + 2x TMC2209, STEP/DIR for motion, UART for the driver settings.
 // The same words over USB serial and over WiFi (UDP):
-//   home | close | open | stop | a <mm> | b <mm> | v <mm/s> | acc <mm/s2> | i <mA> | scan | ?
+//   home | close | open | stop | a <mm> | b <mm> | v <mm/s> | acc <mm/s2> | i <mA> | scan | diag | ?
 // Libraries: FastAccelStepper, TMCStepper. At boot the board prints its WiFi address on the serial monitor.
 // The BOOT button is the override: a press opens the bars, a press while they are open closes them.
 
@@ -81,6 +81,12 @@ static String handle(String line) {
   else if (cmd == "acc")   { setAccel(val); return "accel " + String(val, 0) + " mm/s2"; }
   else if (cmd == "i")     { setCurrent((int)val); return "current " + String((int)val) + " mA"; }
   else if (cmd == "scan")  return scanAddresses();
+  else if (cmd == "diag") {                                 // what each driver reports: readback, open or shorted coils, heat
+    String o;
+    for (int i = 0; i < 2; i++) { TMC2209Stepper& d = *drv[i];
+      o += String(char('A' + i)) + ": " + d.rms_current() + " mA 1/" + d.microsteps() + " open " + d.ola() + d.olb()
+         + " short " + d.s2ga() + d.s2gb() + " hot " + d.otpw() + d.ot() + " cs " + d.cs_actual() + "   "; }
+    return o; }
   else if (cmd == "?")     return "A " + String(axis[0]->getCurrentPosition() / STEPS_PER_MM, 1) + " mm  B "
                                 + String(axis[1]->getCurrentPosition() / STEPS_PER_MM, 1) + " mm  "
                                 + ((axis[0]->isRunning() || axis[1]->isRunning()) ? "moving" : "idle");
@@ -105,7 +111,7 @@ void setup() {
   for (int i = 0; i < 100 && WiFi.status() != WL_CONNECTED; i++) delay(100);
   if (WiFi.status() == WL_CONNECTED) { udp.begin(UDP_PORT); Serial.printf("wifi %s, udp port %d\n", WiFi.localIP().toString().c_str(), UDP_PORT); }
   else Serial.println("wifi not connected, serial only");
-  Serial.println("ready: home | close | open | stop | a <mm> | b <mm> | v <mm/s> | acc <mm/s2> | i <mA> | scan | ?");
+  Serial.println("ready: home | close | open | stop | a <mm> | b <mm> | v <mm/s> | acc <mm/s2> | i <mA> | scan | diag | ?");
 }
 
 void loop() {

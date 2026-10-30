@@ -115,7 +115,7 @@ with the Espressif `esp32` board package, board "ESP32 Dev Module", libraries Fa
 TMCStepper. Copy `wifi_secrets.example.h` to `wifi_secrets.h` beside the sketch with the hotspot's
 name and password (ignored by git), upload, and the serial monitor at 115200 prints the driver
 scan, the driver settings and `wifi <ip>, udp port 4210`. The board answers the same words on the
-serial monitor and on UDP: `home | close | open | stop | a <mm> | b <mm> | v <mm/s> | acc <mm/s2> | i <mA> | scan | ?`.
+serial monitor and on UDP: `home | close | open | stop | a <mm> | b <mm> | v <mm/s> | acc <mm/s2> | i <mA> | scan | diag | ?`.
 
 Any machine with ROS 2 on the same network bridges it:
 
