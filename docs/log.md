@@ -286,7 +286,7 @@ Flight a13 (29 October, Avular carrier, static) swung 0.3 m east and back right 
 hand-over. The log separates the causes: the roll/pitch term in the measured offset stayed under
 5 cm, so attitude timing is out; the swing tracks the 113° turn onto the deck heading, and a
 body-fixed camera offset fitted over the turn takes the residual from 103 to 17 mm. The lab
-camera sits 10 cm ahead of the Pixhawk; the config held the simulation placeholder. Because the
+camera sits 13 cm ahead of and 13 cm below the Pixhawk (measured after the campaigns below, which ran with 10 cm); the config held the simulation placeholder. Because the
 marker on the carrier is placed for the lens, the aim point is now the terminal marker minus the
 lens offset (`config.aim`): the lens lands over the marker, the body origin behind it, and a turn
 moves nothing. Two campaigns on the same code, 8 runs per cell, median centre-to-aim and captures:
