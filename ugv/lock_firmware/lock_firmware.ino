@@ -109,8 +109,9 @@ void setup() {
   axis[0]->setCurrentPosition(prefs.getInt("a", 0)); axis[1]->setCurrentPosition(prefs.getInt("b", 0));   // where the bars were left
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   for (int i = 0; i < 100 && WiFi.status() != WL_CONNECTED; i++) delay(100);
-  if (WiFi.status() == WL_CONNECTED) { udp.begin(UDP_PORT); Serial.printf("wifi %s, udp port %d\n", WiFi.localIP().toString().c_str(), UDP_PORT); }
-  else Serial.println("wifi not connected, serial only");
+  udp.begin(UDP_PORT);                                     // the port is open whenever the WiFi comes up, also after this wait
+  if (WiFi.status() == WL_CONNECTED) Serial.printf("wifi %s, udp port %d\n", WiFi.localIP().toString().c_str(), UDP_PORT);
+  else Serial.println("wifi not connected yet, serial only until it is");
   Serial.println("ready: home | close | open | stop | a <mm> | b <mm> | v <mm/s> | acc <mm/s2> | i <mA> | scan | diag | ?");
 }
 
