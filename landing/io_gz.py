@@ -30,7 +30,7 @@ class Gz:
         self.node = Node()
         self.lock = threading.Lock()
         self.on_frame = on_frame                        # (gray, stamp) -> detections or None
-        self.det, self.det_t, self.n_frames, self._det_last = None, -1.0, 0, -1e9
+        self.det, self.det_t, self.n_frames, self._det_next = None, -1.0, 0, -1e9
         self.gt, self.hist, self.t_sim = {}, {}, 0.0    # ENU poses, with history for truth_at
         self.fix = None                                 # (t, n, e): the carrier's last beacon fix
         self.rng = np.random.default_rng(0)
@@ -57,8 +57,8 @@ class Gz:
             return
         stamp = m.header.stamp.sec + m.header.stamp.nsec * 1e-9
         det = None
-        if detect and (not _DET_HZ or stamp - self._det_last >= 1.0 / _DET_HZ):
-            self._det_last = stamp
+        if detect and (not _DET_HZ or stamp >= self._det_next):
+            self._det_next = max(stamp, self._det_next) + 1.0 / _DET_HZ if _DET_HZ else 0.0
             det = self.on_frame(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), stamp) if self.on_frame else None
             with self.lock:
                 self.n_frames += 1
