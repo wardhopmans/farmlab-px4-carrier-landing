@@ -58,7 +58,10 @@ class Gz:
         stamp = m.header.stamp.sec + m.header.stamp.nsec * 1e-9
         det = None
         if detect and (not _DET_HZ or stamp >= self._det_next):
-            self._det_next = max(stamp, self._det_next) + 1.0 / _DET_HZ if _DET_HZ else 0.0
+            # accumulate the deadline; resetting it to the frame time aliases the rate
+            # to an integer division of the camera's (30 -> 15 -> 10 ...)
+            step = 1.0 / _DET_HZ if _DET_HZ else 0.0
+            self._det_next = (stamp + step) if self._det_next < stamp - step else (self._det_next + step)
             det = self.on_frame(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), stamp) if self.on_frame else None
             with self.lock:
                 self.n_frames += 1
