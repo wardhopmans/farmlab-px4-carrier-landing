@@ -8,7 +8,8 @@ inherited stack's truth logs, so both are drawn on one set of axes from one code
 Sized for kaobook: 107 mm of text, 161 mm including the margin. Writes PNG at 350 dpi,
 which is final size for the document, and prints the numbers for the caption.
 
-    usage: convergence.py <out.png> [--inherited <dir>] [--width mm] [--baseline-only] [--vs-altitude]
+    usage: convergence.py <out.png> [--inherited <dir>] [--width mm] [--vs-altitude]
+            [--only inherited|laws|all]   one figure per claim; default all
 """
 import glob, os, sys
 import numpy as np
@@ -105,14 +106,14 @@ if __name__ == '__main__':
     out = sys.argv[1]
     root = sys.argv[sys.argv.index('--inherited') + 1] if '--inherited' in sys.argv else None
     width = float(sys.argv[sys.argv.index('--width') + 1]) if '--width' in sys.argv else 161.0
-    base_only = '--baseline-only' in sys.argv
+    only = sys.argv[sys.argv.index('--only') + 1] if '--only' in sys.argv else (
+        'inherited' if '--baseline-only' in sys.argv else 'all')
     by_alt = '--vs-altitude' in sys.argv
 
-    if base_only:
-        rows = [('inherited MPC', None, INK['inherited'])]
-    else:
-        rows = ([('inherited MPC', None, INK['inherited'])] if root else []) + \
-               [('MPC law, this stack', 'mpc', INK['mpc']), ('PID law, this stack', 'pid', INK['pid'])]
+    inh = [('inherited MPC', None, INK['inherited'])] if root else []
+    law = [('MPC law, this stack', 'mpc', INK['mpc']), ('PID law, this stack', 'pid', INK['pid'])]
+    rows = inh if only == 'inherited' else law if only == 'laws' else inh + law
+    base_only = only == 'inherited'
     w, h = style(width, len(rows))
     fig, axs = plt.subplots(len(rows), 2, figsize=(w, h * 1.0), sharex=True, sharey=True, squeeze=False)
     letters = iter('abcdefgh')

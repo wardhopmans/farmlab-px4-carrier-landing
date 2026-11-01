@@ -7,6 +7,7 @@ it is. Each run is drawn as its two skid segments, so offset and orientation are
 readable, and the heading-error distribution is given beside them.
 
     usage: footprints.py <out.png> <raptor_campaign.csv> [--width mm]
+            [--only inherited|laws|all]   one figure per claim; default all
 """
 import csv, glob, json, os, sys
 import numpy as np
@@ -52,11 +53,14 @@ if __name__ == '__main__':
                          'mathtext.fontset': 'dejavuserif', 'font.size': 8.5,
                          'xtick.labelsize': 7.5, 'ytick.labelsize': 7.5, 'axes.linewidth': 0.6,
                          'figure.dpi': 350, 'savefig.bbox': 'tight', 'savefig.pad_inches': 0.01})
-    series = [('inherited MPC', INK['inherited'], lambda y: inherited(raptor, y)),
-              ('MPC law, this stack', INK['mpc'], lambda y: ours('mpc', 'yaw' + y.replace('.', 'p'))),
-              ('PID law, this stack', INK['pid'], lambda y: ours('pid', 'yaw' + y.replace('.', 'p')))]
-    fig, axs = plt.subplots(2, 4, figsize=(width / 25.4, width / 25.4 * 0.52),
-                            gridspec_kw={'width_ratios': [1, 1, 1, 0.75]})
+    only = sys.argv[sys.argv.index('--only') + 1] if '--only' in sys.argv else 'all'
+    inh = [('inherited MPC', INK['inherited'], lambda y: inherited(raptor, y))]
+    law = [('MPC law, this stack', INK['mpc'], lambda y: ours('mpc', 'yaw' + y.replace('.', 'p'))),
+           ('PID law, this stack', INK['pid'], lambda y: ours('pid', 'yaw' + y.replace('.', 'p')))]
+    series = inh if only == 'inherited' else law if only == 'laws' else inh + law
+    nc = len(series) + 1
+    fig, axs = plt.subplots(2, nc, figsize=(width / 25.4, width / 25.4 * (0.52 if nc > 3 else 0.72)),
+                            gridspec_kw={'width_ratios': [1] * len(series) + [0.75]})
     letters = iter('abcdefgh')
     for row, (yaw, lab) in enumerate((('0.0', 'straight carrier'), ('0.15', 'turning, 0.15 rad/s'))):
         head = {}
@@ -79,9 +83,10 @@ if __name__ == '__main__':
             if row == 0: ax.set_title(name, fontsize=8)
             if row == 1: ax.set_xlabel('along the carrier (m)')
             if col == 0: ax.set_ylabel(f'{lab}\nacross (m)', fontsize=8)
-        ax = axs[row][3]
+        ax = axs[row][len(series)]
+        short = {'inherited MPC': 'inh.', 'MPC law, this stack': 'MPC', 'PID law, this stack': 'PID'}
         ax.boxplot([head[n] for n, _, _ in series], vert=True, widths=0.55,
-                   labels=['inh.', 'MPC', 'PID'], medianprops=dict(color='k', lw=1.0),
+                   labels=[short[n] for n, _, _ in series], medianprops=dict(color='k', lw=1.0),
                    flierprops=dict(marker='.', ms=3, mec='#888'))
         ax.set_yscale('symlog', linthresh=10); ax.set_ylim(0, 200)
         ax.set_ylabel('heading error (deg)', fontsize=8); ax.grid(alpha=0.25, lw=0.4, axis='y')
