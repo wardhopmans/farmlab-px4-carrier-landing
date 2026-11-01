@@ -33,6 +33,10 @@ cleanup () {
   for p in $(pgrep -f 'gz si[m]'); do kill -9 "$p" 2>/dev/null; done
   pkill -9 -f 'MicroXRCEAgen[t]' 2>/dev/null
   pkill -9 -f 'ugv.beacon_nod[e]' 2>/dev/null
+  # Kill the processes and the state they leave behind. A surviving DDS segment or
+  # PX4 socket lock makes the next PX4 read a clock that runs backwards, which fails
+  # its arming checks and hangs the run: the inherited stack leaves the same ones.
+  rm -f /dev/shm/fastrtps_* /dev/shm/sem.fastrtps_* /tmp/px4-sock-* /tmp/px4_lock-* 2>/dev/null
   sleep 1
 }
 cleanup
