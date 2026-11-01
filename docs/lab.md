@@ -90,6 +90,27 @@ The pilot's switch overrides everything at any moment: leaving Offboard returns 
 | `camera 0 did not open` | `v4l2-ctl --list-devices` shows the index; `CAM_DEV=<n>` |
 | QGroundControl `Preflight Fail: Kill switch engaged` | switch 9 |
 
+## Talking to the bars directly
+
+The ROS 2 services go through the node. When the node is not running, or the bars disagree with
+what the board believes, send the firmware's own words over UDP. Define this once per shell on
+the Pi (`lk ?` prints the two positions and `idle`/`moving`):
+
+    lk() { python3 -c "import socket,sys; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); s.sendto(' '.join(sys.argv[1:]).encode(),('172.20.10.11',4210)); print(s.recv(256).decode())" "$@"; }
+
+    lk ?        # positions, and idle or moving
+    lk diag     # per driver: current, microsteps, open or shorted coils, over-temperature
+    lk open     # both bars to 0 mm;  lk close  drives them to the stroke
+    lk a -10    # one bar to a target in mm, negative is toward open: the way out of a wrong count
+    lk stop     # halt both and drop the drive current, so the bars can be moved by hand
+    lk home     # declare the CURRENT position to be open (0 mm)
+
+ALWAYS `lk ?` first. The board knows only a count, so `open` and `close` are safe only when that
+count matches reality. If the bars are closed and `?` reports `0.0 mm`, do not `home`: walk them
+out with `lk a -10`, `lk b -10` and larger negative targets until both sit at their open stop,
+then `home`. On the laptop the same words go over the serial monitor at 115200, which needs no
+network, and the BOOT button on the board opens the bars with no computer at all.
+
 ## The bars without the drone
 
 The chain end to end from the Pi, the drone's part played by hand. Terminal 1 as above; it logs
