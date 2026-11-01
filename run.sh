@@ -56,7 +56,7 @@ fi
 # PX4 spawns file://$PX4_GZ_MODELS/<model>/model.sdf; sim/ carries our composed
 # x500_mono_cam_down, and the stock x500 and mono_cam it includes resolve through
 # GZ_SIM_RESOURCE_PATH.
-( cd "$PX4" && HEADLESS=1 PX4_GZ_MODELS="$HERE/sim" PX4_GZ_MODEL_POSE="0,0,0.3,0,0,0" \
+( cd "$PX4" && HEADLESS=1 PX4_GZ_MODELS="$HERE/sim" PX4_GZ_MODEL_POSE="0,${START_Y:-0},0.3,0,0,0" \
     bash -c 'tail -f /dev/null | make px4_sitl gz_x500_mono_cam_down' > "${OUT%.csv}_px4.log" 2>&1 ) &
 for i in $(seq 1 40); do "$B/px4-param" show COM_POWER_COUNT >/dev/null 2>&1 && break; sleep 1; done
 

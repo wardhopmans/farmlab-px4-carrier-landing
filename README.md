@@ -180,6 +180,7 @@ The landing itself is one command on the Pi:
 | `BEACON_SIGMA_M`, `BEACON_RATE_HZ`, `BEACON_LATENCY_S` | the simulated fix's noise, rate and latency [`beacon.*`] |
 | `I_ON_AIM` [`control.i_on_aim_only`] | 1: integrate only while the aim marker is in view |
 | `DETECT_HZ` [0] | simulation: look at only this many camera frames a second, to fly another stack's detection rate (0 = every frame) |
+| `START_Y` [0] | simulation: the vehicle's initial cross-track offset, m; `RANDOM_START=1` in a campaign draws it from ±0.40 m |
 | `BLANK_BELOW` [0] | test only: drop every detection below this altitude in the descent (the loss rule's test) |
 | `CAMPAIGN_DIR` [results/campaign], `ROS_SETUP`, `ROS_WS` | `campaign.sh` and `run.sh` paths |
 
