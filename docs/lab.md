@@ -134,6 +134,19 @@ discovery), give each the other's address, on both machines with the addresses s
     XML
     echo "export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp CYCLONEDDS_URI=file://$HOME/cyclonedds.xml" >> ~/.bashrc
 
+## The detection rate
+
+Flight a13 ran the loop at 17 Hz but the detector at 10.9 frames a second, and the
+simulation needs about 20 on a moving carrier. `tools/pi_timing.py` prints where each
+frame's time goes on the Pi. Two things raise the rate: the recorder now encodes on its own
+thread, and `DETECT_HALF=1` in front of the flight command searches a half-size frame and
+refines the corners at full size. The second halves every marker's detection range (the
+50 mm marker from about 2.6 m to 1.3 m), which costs nothing in the descent and a few
+centimetres at the hover, where the larger markers carry the aim point. It is a compromise
+for this companion computer, not a design choice: leave it off wherever the computer can
+search the full frame at 20 Hz. Before flying with it, an observe run at 1.0 m and 1.6 m
+with it off and then on must report the same marker sizes and offsets.
+
 ## Driving the carrier
 
 For a landing on a moving carrier the Avular drives itself, open loop, round a square with

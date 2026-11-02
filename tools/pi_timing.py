@@ -14,6 +14,7 @@ import argparse, os, sys, time
 import numpy as np, cv2
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from landing import config, vision
+import importlib
 C = config.load(); g = lambda d: config.get(C, d)
 W, H, CX, CY = g('camera.width'), g('camera.height'), g('camera.cx'), g('camera.cy')
 
@@ -23,7 +24,7 @@ def synthetic():
     img = np.full((H, W, 3), 140, np.uint8)
     for mid, px, x, y in ((7, 60, 640, 420), (5, 180, 300, 200)):
         m = cv2.cvtColor(vision._draw(vision._DICT, mid, px), cv2.COLOR_GRAY2BGR)
-        cv2.rectangle(img, (x - 15, y - 15), (x + px + 15, y + px + 15), (250, 250, 250), -1)
+        q = max(15, px // 5); cv2.rectangle(img, (x - q, y - q), (x + px + q, y + px + q), (250, 250, 250), -1)
         img[y:y + px, x:x + px] = m
     return cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 85])[1]
 
@@ -38,7 +39,8 @@ def main():
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, W); cap.set(cv2.CAP_PROP_FRAME_HEIGHT, H); cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         grab = cap.read
-    T = {k: [] for k in ('capture+decode', 'to grey', 'detect full', 'detect half', 'detect window', 'encode (REC)')}
+    T = {k: [] for k in ('capture+decode', 'to grey', 'detect full', 'detect half', 'detect half+refine', 'detect window', 'encode (REC)')}
+    half = vision._detect_half                                      # the DETECT_HALF=1 flight path, timed as it will fly
     sizes, last, t0, n, shown = [], None, time.time(), 0, 0
     while time.time() - t0 < a.seconds:
         if time.time() - t0 >= shown:                        # a line every 5 s, so a silent run is not mistaken for a hang
@@ -48,6 +50,7 @@ def main():
         t = time.perf_counter(); gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY); T['to grey'].append(time.perf_counter() - t)
         t = time.perf_counter(); det = vision.detect_all(gray, CX, CY); T['detect full'].append(time.perf_counter() - t)
         t = time.perf_counter(); vision.detect_all(cv2.pyrDown(gray), CX / 2, CY / 2); T['detect half'].append(time.perf_counter() - t)
+        t = time.perf_counter(); half(gray); T['detect half+refine'].append(time.perf_counter() - t)
         if det:
             i = max(det, key=lambda k: det[k][2]); u, v, s = det[i][:3]; sizes.append(s)
             r = int(max(1.5 * s, 120)); x0, y0 = int(CX + u), int(CY + v)
@@ -64,7 +67,7 @@ def main():
     print('implied detections per second:')
     for name, cost in (('as flown, recording', base + ms['detect full'] + ms['encode (REC)']),
                        ('recorder off its thread', base + ms['detect full']),
-                       ('half-size detection', base + ms['detect half']),
+                       ('DETECT_HALF=1 (half + refine)', base + ms['detect half+refine']),
                        ('window round last detection', base + ms['detect window'])):
         print(f'  {name:28s} {1000 / cost if cost == cost else float("nan"):5.1f}/s')
 

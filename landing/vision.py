@@ -10,6 +10,7 @@ Sub-pixel corner refinement: the adaptive threshold grows the black square by ab
 a pixel per edge, 3 % at 32 px.
 """
 import cv2
+import os
 import numpy as np
 
 _DICT = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
@@ -25,8 +26,27 @@ else:                                                         # OpenCV 4.6
     _draw = cv2.aruco.drawMarker
 
 
+_HALF = os.environ.get('DETECT_HALF', '0') == '1'   # search a half-size frame, refine corners at full size:
+_SUBPIX = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.03)   # about three times cheaper per frame;
+                                                    # a marker needs ~36 px instead of ~18 to be found at all
+
+
+def _detect_half(gray):
+    """Find markers on a pyrDown'd frame, then put the corners back on the full one."""
+    corners, ids, _ = _detect(cv2.pyrDown(gray))
+    if ids is None:
+        return corners, ids
+    full = []
+    for c in corners:
+        c2 = (c * 2.0).astype(np.float32)                   # 4 corners in full-frame coordinates, within a pixel
+        r = cv2.cornerSubPix(gray, c2.copy().reshape(-1, 1, 2), (5, 5), (-1, -1), _SUBPIX).reshape(1, 4, 2)
+        side = lambda q: np.linalg.norm(np.roll(q.reshape(4, 2), -1, axis=0) - q.reshape(4, 2), axis=1).mean()
+        full.append(r if abs(side(r) - side(c2)) <= 0.1 * side(c2) else c2.reshape(1, 4, 2))   # refinement that wandered: keep the scaled corners
+    return full, ids
+
+
 def detect_all(gray, cx, cy):
-    corners, ids, _ = _detect(gray)
+    corners, ids = _detect_half(gray) if _HALF else _detect(gray)[:2]
     out = {}
     if ids is None:
         return out
