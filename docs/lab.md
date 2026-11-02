@@ -58,7 +58,10 @@ heading instead of turning onto the board's.
    prints a status line a second: phase, height, `OFFBOARD` or `pilot`, the markers with their
    pixel sizes, the offset `e`, the command `u`, and `ekf xy valid` or `INVALID`.
 2. The pilot arms with the markers out of view, takes off in Altitude mode and hovers over the
-   board between 1.5 and 2.5 m. With `EV=1` the markers become the autopilot's position source,
+   board between 1.5 and 2.5 m; over a moving deck, follow it at 1.8 to 2 m (lower, the
+   loop's lag walks the markers out of the frame before the integrator has caught up).
+   Count `N` up on every start of the script, failed attempts included: the files are
+   overwritten otherwise. With `EV=1` the markers become the autopilot's position source,
    and `ekf xy valid` appears once they are seen.
 3. Hand-over: after two seconds of markers near the nadir (offset under 0.35 times the height),
    above 0.8 m, vertical speed under 0.3 m/s and a valid position, the script prints `requesting

@@ -355,3 +355,16 @@ controller, Twist on `/robot/cmd_vel_user` at 20 Hz, a 3 m square with 1 m fille
 own access point, so the Pi, the lock, the laptop and the carrier share one network.
 The procedure is in `docs/lab.md`, "Driving the carrier".
 
+## 2026-11-02: the first landing on the moving carrier
+
+Flight c3, the Avular driving a 3 m square with 1 m fillets at 0.2 m/s, `TRACK_S=5`, PID,
+no feedforward, `DETECT_HALF=1`, the untouched-JPEG recorder: the pilot followed the deck by
+hand, the script took Offboard at 1.91 m after two seconds of markers, tracked 5 s, and
+descended on the camera to the deck rule's disarm at 0.26 m, the offset under 10 cm from
+0.9 m down. The attempts that took Offboard at 1.1 to 1.3 m (c3's first, three of c4's)
+lost the markers within seconds and handed back after the blind carry: at that height the
+camera sees 0.75 m ahead, and without feedforward the loop lags a 0.2 m/s deck by about
+0.2 m until the integrator has wound up. Hand over from 1.8 to 2 m. Lesson for the log
+itself: count N up on every start of the script; c4's attempts overwrote each other and
+only the last survives.
+
