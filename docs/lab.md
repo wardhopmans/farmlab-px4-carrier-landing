@@ -188,10 +188,13 @@ then from inside the container:
 
     python3 /data/user/drive_node.py --dry-run                          # prints the schedule, drives nothing
     python3 /data/user/drive_node.py --side 4 --radius 1 --speed 0.2 --laps 1   # first lap: slow, deck empty
-    python3 /data/user/drive_node.py --side 4 --radius 1 --speed 0.3 --laps 2   # the landing
+    python3 /data/user/drive_node.py --side 4 --radius 1 --speed 0.3 --laps 2 --odom /data/user/carrier_1.csv   # the landing
 
-The node asks for the USER mode itself; if the robot refuses ("transition not allowed") the
-remote controller still holds it: release the controller's drive and try again. The two
+The node asks for the USER mode itself and hands it back when it stops. The PS4 controller
+decides whether that is allowed: `O` is manual drive on the sticks, `X` releases the robot
+to velocity scripts; press `X` before starting the node, or it answers "transition not
+allowed". `--odom results/carrier_<n>.csv` records the robot's own odometry while it drives,
+the carrier's path to lay next to the landing's log. The two
 E-stop buttons on the robot cut motor power at any time, and the robot does not drive
 without its remote transmitter in contact. From a laptop instead of the robot, Avular's
 Zenoh bridge (`zenoh-bridge-ros2dds -m client -e tcp/192.168.192.1:7447`, CycloneDDS,
