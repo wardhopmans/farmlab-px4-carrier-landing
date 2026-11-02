@@ -134,6 +134,25 @@ discovery), give each the other's address, on both machines with the addresses s
     XML
     echo "export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp CYCLONEDDS_URI=file://$HOME/cyclonedds.xml" >> ~/.bashrc
 
+## Driving the carrier
+
+For a landing on a moving carrier the Avular drives itself, open loop, round a square with
+filleted corners: four straights at a set speed joined by quarter-circle arcs. From the Pi
+or the laptop, on the robot's own command topic:
+
+    python3 -m ugv.drive_node --dry-run                                    # prints the schedule, drives nothing
+    python3 -m ugv.drive_node --topic <cmd topic> --side 4 --radius 1 --speed 0.3 --laps 2
+
+Three numbers set the geometry. The straight must be long enough for the hover and the
+descent, about 3 m at 0.3 m/s with `TRACK_S=5`, so `side >= 2*radius + 3`. The yaw rate in
+the fillets is `speed/radius`; keep it at or below 0.3 rad/s, the fastest turn the
+simulation campaigns covered. And hand over to Offboard on a straight, not in a corner.
+
+The node sends a zero command on Ctrl-C, on a kill, and on a dropped SSH session, so the
+robot stops when the node does. The robot's own manual controller stays the override: it
+must be switched to accept velocity commands before the node is started, and switching it
+back to manual stops the square at once.
+
 ## After the flight
 
     scp -r x500-pi@<pi>:farmlab-px4-carrier-landing/results ./lab_<date>
