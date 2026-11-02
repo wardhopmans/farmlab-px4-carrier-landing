@@ -114,7 +114,7 @@ if __name__ == '__main__':
         ok = [(p[0], p[3]) for p in pts if not np.isnan(p[3])]
         if ok:
             axs[1].plot([v[0] for v in ok], [v[1] for v in ok], marker, **style)
-    for ax, lab in ((axs[0], 'landings with every skid on the deck (%)'),
+    for ax, lab in ((axs[0], 'skids on the deck (%)'),
                     (axs[1], 'median error at contact (mm)')):
         ax.set_xlabel('detections per second achieved'); ax.set_ylabel(lab)
         ax.grid(alpha=0.25, lw=0.4); ax.set_xscale('log')
