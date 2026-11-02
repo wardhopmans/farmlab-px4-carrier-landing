@@ -66,10 +66,11 @@ markers:                # DICT_4X4_50; positions in the ROVER frame (x forward, 
   - {id: 3, size: 0.300, x: 0.570, y: -0.085}             # acquisition; 300 mm so its sheet clears the others
 markers_avular_new:     # the new Avular orientation (2026-10-29), MARKERS=markers_avular_new: three markers, the big one 270 mm
   - {id: 7, size: 0.050, x: 0.000, y: 0.000, aim: true}   # (360 mm sheet). Positions read off the top-view photo, +-1 cm; all tops
-  - {id: 5, size: 0.150, x: 0.242, y: 0.184, dz: 0.0}     # point forward = away from the bars. dz is a marker's face height
-  - {id: 3, size: 0.270, x: 0.269, y: -0.112, dz: 0.0}    # relative to the aim marker's, metres, negative = lower; each marker's
-                        # depth is referred to the deck through it. Bench 2026-11-02: the camera put the 150 mm and 50 mm faces
-                        # within 1 cm of each other (163 px against 55 px at the same pose), so 0 until a ruler says otherwise
+  - {id: 5, size: 0.150, x: 0.242, y: 0.184, dz: -0.09}   # point forward = away from the bars. dz is a marker's face height
+  - {id: 3, size: 0.270, x: 0.269, y: -0.112, dz: -0.09}  # relative to the aim marker's, metres, negative = lower; each marker's
+                        # depth is referred to the deck through it. Ruler 2026-11-02: both large markers 9 cm below the 50 mm
+                        # one, and the 270 mm marker's depth agrees with that. The 150 mm marker reads ~5 cm closer than its
+                        # cardboard, which is a printed size nearer 160 mm than 150: MEASURE the black square and set size
 markers_avular:         # the proof-of-concept carrier (2026-10-27), selected with MARKERS=markers_avular: two markers in line,
   - {id: 7, size: 0.050, x: 0.000, y: 0.000, aim: true}   # both with the top edge pointing forward (away from the bars). Positions
   - {id: 5, size: 0.150, x: 0.197, y: -0.013}             # read off a photo: MEASURE centre to centre and correct. rot: <deg> on a
