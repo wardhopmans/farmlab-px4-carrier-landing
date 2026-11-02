@@ -61,11 +61,13 @@ class Camera:
     @staticmethod
     def _grey(b):
         """A frame as the capture returned it: raw JPEG bytes from the camera, or a decoded image from a file."""
-        return cv2.imdecode(b, cv2.IMREAD_GRAYSCALE) if b.ndim == 1 else cv2.cvtColor(b, cv2.COLOR_BGR2GRAY)
+        # a decoded image has three channels; anything else is the JPEG byte buffer, which
+        # OpenCV hands over flat on some versions and as a 1 x N or N x 1 array on others
+        return cv2.cvtColor(b, cv2.COLOR_BGR2GRAY) if b.ndim == 3 else cv2.imdecode(b.reshape(-1), cv2.IMREAD_GRAYSCALE)
 
     @staticmethod
     def _colour(b):
-        return cv2.imdecode(b, cv2.IMREAD_COLOR) if b.ndim == 1 else b
+        return b if b.ndim == 3 else cv2.imdecode(b.reshape(-1), cv2.IMREAD_COLOR)
 
     def _loop(self):
         while not self.stop:
@@ -75,7 +77,12 @@ class Camera:
             if self.paced:
                 time.sleep(1 / 30)
             t = time.time()
-            det = self.on_frame(self._grey(frame), t)
+            try:
+                det = self.on_frame(self._grey(frame), t)
+            except cv2.error as err:                           # one bad frame must not end the camera thread
+                if not getattr(self, '_warned', False):
+                    print(f'[camera] frame rejected: {str(err).splitlines()[-1][:80]}', flush=True); self._warned = True
+                continue
             with self.lock:
                 self.n_frames += 1
                 if det:
