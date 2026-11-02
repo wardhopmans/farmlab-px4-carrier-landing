@@ -9,6 +9,7 @@ Point the camera at the carrier's markers from about a metre. Props off.
 
     python3 tools/pi_timing.py                 # the C920, 30 s
     python3 tools/pi_timing.py --synthetic     # self-test anywhere, no camera
+    python3 tools/pi_timing.py --diag          # per frame: the smallest marker's size at full res, half res raw, and refined
 """
 import argparse, os, sys, time
 import numpy as np, cv2
@@ -31,7 +32,7 @@ def synthetic():
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--seconds', type=float, default=30)
-    ap.add_argument('--synthetic', action='store_true'); a = ap.parse_args()
+    ap.add_argument('--synthetic', action='store_true'); ap.add_argument('--diag', action='store_true'); a = ap.parse_args()
     if a.synthetic:
         jpg = synthetic(); grab = lambda: (True, cv2.imdecode(jpg, cv2.IMREAD_COLOR))
     else:
@@ -51,6 +52,18 @@ def main():
         t = time.perf_counter(); det = vision.detect_all(gray, CX, CY); T['detect full'].append(time.perf_counter() - t)
         t = time.perf_counter(); vision.detect_all(cv2.pyrDown(gray), CX / 2, CY / 2); T['detect half'].append(time.perf_counter() - t)
         t = time.perf_counter(); half(gray); T['detect half+refine'].append(time.perf_counter() - t)
+        if a.diag and det:                                   # where does a small marker's size come from?
+            j = min(det, key=lambda k: det[k][2]); full_s = det[j][2]
+            ch, idh, _ = vision._detect(cv2.pyrDown(gray)); line = f'id {j}: full {full_s:5.1f}'
+            if idh is not None and j in idh.flatten():
+                c2 = (ch[list(idh.flatten()).index(j)] * 2.0).astype(np.float32)
+                sd = lambda c: np.linalg.norm(np.roll(c.reshape(4, 2), -1, 0) - c.reshape(4, 2), axis=1).mean()
+                r = cv2.cornerSubPix(gray, c2.copy().reshape(-1, 1, 2), (5, 5), (-1, -1), vision._SUBPIX).reshape(1, 4, 2)
+                mv = np.abs(r.reshape(4, 2) - c2.reshape(4, 2)).max()
+                line += f'   half raw {sd(c2):5.1f}   refined {sd(r):5.1f}   corner move {mv:4.1f} px   guard {"keeps refined" if abs(sd(r)-sd(c2)) <= 0.1*sd(c2) else "REJECTS, uses raw"}'
+            else:
+                line += '   not found at half size'
+            if n % 10 == 0: print('  ' + line, flush=True)
         if det:
             i = max(det, key=lambda k: det[k][2]); u, v, s = det[i][:3]; sizes.append(s)
             r = int(max(1.5 * s, 120)); x0, y0 = int(CX + u), int(CY + v)
