@@ -34,13 +34,15 @@ def main():
     if a.synthetic:
         jpg = synthetic(); grab = lambda: (True, cv2.imdecode(jpg, cv2.IMREAD_COLOR))
     else:
-        cap = cv2.VideoCapture(0)
+        cap = cv2.VideoCapture(0, cv2.CAP_V4L2)         # straight to V4L2: no GStreamer probe, no warning
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, W); cap.set(cv2.CAP_PROP_FRAME_HEIGHT, H); cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         grab = cap.read
     T = {k: [] for k in ('capture+decode', 'to grey', 'detect full', 'detect half', 'detect window', 'encode (REC)')}
-    sizes, last, t0, n = [], None, time.time(), 0
+    sizes, last, t0, n, shown = [], None, time.time(), 0, 0
     while time.time() - t0 < a.seconds:
+        if time.time() - t0 >= shown:                        # a line every 5 s, so a silent run is not mistaken for a hang
+            print(f'  {shown:3.0f} s  {n} frames  marker on {len(sizes)}', flush=True); shown += 5
         t = time.perf_counter(); ok, frame = grab(); T['capture+decode'].append(time.perf_counter() - t)
         if not ok: continue
         t = time.perf_counter(); gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY); T['to grey'].append(time.perf_counter() - t)
