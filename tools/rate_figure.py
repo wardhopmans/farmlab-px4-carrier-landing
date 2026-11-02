@@ -104,14 +104,16 @@ if __name__ == '__main__':
                   f'{"" if np.isnan(e) else f"{e:7.0f} mm"}')
         if not pts:
             continue
-        axs[0].plot([p[0] for p in pts], [100 * p[2] / p[1] for p in pts], 'o-', ms=3.5, lw=1.2,
-                    color=INK[law], ls='-' if cond == 'straight' else '--',
-                    label=f'{law.upper()}, {cond}')
+        # the turning arm has only two measured rates, so its points are not joined:
+        # a line between them would draw a curve that was never measured
+        style = dict(ms=3.5, lw=1.2, color=INK[law])
+        marker = 'o-' if cond == 'straight' else 's'
+        axs[0].plot([p[0] for p in pts], [100 * p[2] / p[1] for p in pts], marker,
+                    label=f'{law.upper()}, {cond}', **style)
         ok = [(p[0], p[3]) for p in pts if not np.isnan(p[3])]
         if ok:
-            axs[1].plot([v[0] for v in ok], [v[1] for v in ok], 'o-', ms=3.5, lw=1.2,
-                        color=INK[law], ls='-' if cond == 'straight' else '--')
-    for ax, lab in ((axs[0], 'landings with every skid on the deck (\\%)'),
+            axs[1].plot([v[0] for v in ok], [v[1] for v in ok], marker, **style)
+    for ax, lab in ((axs[0], 'landings with every skid on the deck (%)'),
                     (axs[1], 'median error at contact (mm)')):
         ax.set_xlabel('detections per second achieved'); ax.set_ylabel(lab)
         ax.grid(alpha=0.25, lw=0.4); ax.set_xscale('log')
