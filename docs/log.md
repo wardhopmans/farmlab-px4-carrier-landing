@@ -327,3 +327,15 @@ half-size search misplaces a quad by a cell or two below about 60 px, measured w
 `pi_timing.py --diag`, so such markers are re-detected at full resolution in a window round
 them: the flown size then equals the full-frame value on every frame. The camera's own
 delivery was checked with `pi_timing.py --camera`: 30.2 frames a second at 1280x720 MJPEG.
+
+Flight c1 the same day, static carrier, `DETECT_HALF=1`, recording on: hand-over at 1.31 m
+after two seconds of markers, 20 s of tracking within 3 cm, descent closed on the camera all
+the way to a stalled height of 0.25 m, last offset (-0.01, -0.04) m. The CSV counts the
+camera at 29.3 frames a second and the detections at 16.3 a second with a 67 ms median gap:
+every other frame, the one-frame buffer's signature again, so the recorder's colour decode
+and encode on the second core still cost the detection thread more than the 33 ms it has.
+Without recording the bench gives 28.7. The flight also measured the marker faces with a
+level vehicle: the 150 mm face 5 to 8 cm below the 50 mm one (three paired detections), the
+270 mm face 1.5 cm below the 150 mm one, where the ruler says 9 and 0, and a static hold on
+a support said 2 and unknown. The flight sets `dz`; a hold on a support is not level enough
+for a centimetre comparison across 30 cm of deck (a 13 degree tilt makes the 7 cm).
