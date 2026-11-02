@@ -304,3 +304,26 @@ position changes nothing on a moving carrier; the head-on cell is volatile in bo
 a lost carrier, 3 to 39 m away). The ground-truth check phase (`CHECK=1`, the default of a single
 `run.sh`) parks the vehicle 0.8 m behind the carrier, outside the lab lens's 42° axis, and misses;
 campaigns run `CHECK=0`.
+
+## 2026-11-02: the detection rate on the vehicle
+
+The simulation puts reliable capture on a moving carrier at 20 detections a second or
+more (`docs/log.md` above, the rate sweep); flight a13 ran at 10.9. `tools/pi_timing.py`
+timed each stage of a frame on the Pi 4: capture and MJPEG decode 18 ms, grey 1 ms,
+full-frame detection 22 ms, video encode 16 ms, 61 ms a frame in all. Three changes,
+each measured on the bench with `MISSION=observe` and `PX4_URL=none`, no battery:
+
+| step | per frame on the detection thread | delivered, bench |
+|---|---|---|
+| as flown on 29 October | decode 18 + grey 1 + detect 22 + encode 16 | 10.9 (in flight) |
+| recorder on its own thread | 18 + 1 + 22 | 14.6 |
+| `DETECT_HALF=1`, small markers re-detected at full size in a window | 18 + 1 + 10 | 14.6 |
+| raw JPEG decoded straight to grey | 9 + 10 | **28.7** |
+
+The two middle rows delivered the same 14.6 because the camera sends 30 frames a second
+and a one-frame buffer drops to every other frame as soon as processing exceeds the 33 ms
+frame period; the colour decode and conversion were the fixed cost that kept it there. The
+half-size search misplaces a quad by a cell or two below about 60 px, measured with
+`pi_timing.py --diag`, so such markers are re-detected at full resolution in a window round
+them: the flown size then equals the full-frame value on every frame. The camera's own
+delivery was checked with `pi_timing.py --camera`: 30.2 frames a second at 1280x720 MJPEG.
