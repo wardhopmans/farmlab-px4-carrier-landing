@@ -279,7 +279,9 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             # nothing is commanded; the pilot flies. Once a second: what the vehicle sees and believes.
             phase = 'observe'
             if int(t) != int(t - dt):
-                seen = ', '.join(f'{i}:{last_vis[i][2]:.0f}px' for i in sorted(last_vis)) if fresh else 'none'
+                # each marker: its pixel size and the lens height above its face it implies. Two markers whose
+                # faces the ruler puts at different heights must differ here by that much, before any dz
+                seen = ', '.join(f'{i}:{last_vis[i][2]:.0f}px/{fx * markers[i]["size"] / last_vis[i][2]:.2f}m' for i in sorted(last_vis)) if fresh else 'none'
                 es = f'e=({e[0]:+.2f},{e[1]:+.2f},{e[2]:+.2f}) m' if e is not None else 'e=--'
                 # every visible marker's own estimate of the aim point: they must agree, or the
                 # layout on the deck (or a lever arm) is wrong - the check that needs no truth

@@ -69,8 +69,8 @@ markers_avular_new:     # the new Avular orientation (2026-10-29), MARKERS=marke
   - {id: 5, size: 0.150, x: 0.242, y: 0.184, dz: -0.09}   # point forward = away from the bars. dz is a marker's face height
   - {id: 3, size: 0.270, x: 0.269, y: -0.112, dz: -0.09}  # relative to the aim marker's, metres, negative = lower; each marker's
                         # depth is referred to the deck through it. Ruler 2026-11-02: both large markers 9 cm below the 50 mm
-                        # one, and the 270 mm marker's depth agrees with that. The 150 mm marker reads ~5 cm closer than its
-                        # cardboard, which is a printed size nearer 160 mm than 150: MEASURE the black square and set size
+                        # one, coplanar with each other, the 150 mm square printed at exactly 150. Hand-held bench runs put
+                        # the 150 mm face 8 cm below the 50 mm one in one run and 1 cm in another: a static hold decides
 markers_avular:         # the proof-of-concept carrier (2026-10-27), selected with MARKERS=markers_avular: two markers in line,
   - {id: 7, size: 0.050, x: 0.000, y: 0.000, aim: true}   # both with the top edge pointing forward (away from the bars). Positions
   - {id: 5, size: 0.150, x: 0.197, y: -0.013}             # read off a photo: MEASURE centre to centre and correct. rot: <deg> on a
