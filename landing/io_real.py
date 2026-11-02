@@ -8,6 +8,9 @@ bench test, a video file. Detections carry the capture time; the attitude is pai
 them in the mission exactly as for the simulated camera. REC=file.avi records the view
 with the detections drawn (MJPG), encoded on a worker thread behind a bounded queue so
 the detector never waits for the disk; a slow disk drops recorded frames, not detections.
+The camera hands over its JPEG bytes as sent and the detector decodes them straight to
+grey: half the cost of decoding colour and converting, which on the Pi 4 was the difference
+between keeping up with 30 frames a second and catching every other one.
 """
 import atexit, os, queue, subprocess, threading, time
 import cv2
@@ -28,6 +31,7 @@ class Camera:
             self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
             self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width); self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
             self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            self.cap.set(cv2.CAP_PROP_CONVERT_RGB, 0)         # the JPEG bytes as sent; decoded to grey by the detector
         else:
             self.cap = cv2.VideoCapture(str(dev))          # a bench test from a file: paced at 30 fps like a camera
         if not self.cap.isOpened():
@@ -47,28 +51,38 @@ class Camera:
         """The recorder's thread: draw the detections and write, off the detection loop."""
         while (job := self.q.get()) is not None:
             frame, det = job
+            frame = self._colour(frame)                       # the recorder decodes its own colour copy, off the detector
             for i, (u, v, s, *_) in (det or {}).items():
                 c = (int(frame.shape[1] / 2 + u), int(frame.shape[0] / 2 + v))
                 cv2.circle(frame, c, int(s / 2), (0, 255, 0), 2)
                 cv2.putText(frame, str(i), c, cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
             self.rec.write(frame)
 
+    @staticmethod
+    def _grey(b):
+        """A frame as the capture returned it: raw JPEG bytes from the camera, or a decoded image from a file."""
+        return cv2.imdecode(b, cv2.IMREAD_GRAYSCALE) if b.ndim == 1 else cv2.cvtColor(b, cv2.COLOR_BGR2GRAY)
+
+    @staticmethod
+    def _colour(b):
+        return cv2.imdecode(b, cv2.IMREAD_COLOR) if b.ndim == 1 else b
+
     def _loop(self):
         while not self.stop:
             ok, frame = self.cap.read()
-            if not ok:
+            if not ok or frame is None or frame.size < 100:
                 time.sleep(0.05); continue
             if self.paced:
                 time.sleep(1 / 30)
             t = time.time()
-            det = self.on_frame(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), t)
+            det = self.on_frame(self._grey(frame), t)
             with self.lock:
                 self.n_frames += 1
                 if det:
                     self.det, self.det_t = det, t
             if os.environ.get('REC'):
                 if self.rec is None:
-                    h, w = frame.shape[:2]
+                    h, w = self._colour(frame).shape[:2]
                     self.rec = cv2.VideoWriter(os.environ['REC'], cv2.VideoWriter_fourcc(*'MJPG'), 15, (w, h))
                     self.q = queue.Queue(maxsize=8)
                     self.writer = threading.Thread(target=self._encode, daemon=True); self.writer.start()

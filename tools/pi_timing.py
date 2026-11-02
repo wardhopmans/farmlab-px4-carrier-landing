@@ -114,6 +114,7 @@ def main():
     for name, cost in (('as flown, recording', base + ms['detect full'] + ms['encode (REC)']),
                        ('recorder off its thread', base + ms['detect full']),
                        ('DETECT_HALF=1 (half + refine)', base + ms['detect half+refine']),
+                       ('as flown now: raw grab, grey decode, half detect', ms['capture wait'] + ms['decode full grey'] + ms['detect half+refine']),
                        ('half-scale decode + half detect', ms['decode half-scale grey'] + ms['detect half']),
                        ('window round last detection', base + ms['detect window'])):
         print(f'  {name:28s} {1000 / cost if cost == cost else float("nan"):5.1f}/s')
