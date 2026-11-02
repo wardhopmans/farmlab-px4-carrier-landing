@@ -60,7 +60,8 @@ def main():
                 sd = lambda c: np.linalg.norm(np.roll(c.reshape(4, 2), -1, 0) - c.reshape(4, 2), axis=1).mean()
                 r = cv2.cornerSubPix(gray, c2.copy().reshape(-1, 1, 2), (5, 5), (-1, -1), vision._SUBPIX).reshape(1, 4, 2)
                 mv = np.abs(r.reshape(4, 2) - c2.reshape(4, 2)).max()
-                line += f'   half raw {sd(c2):5.1f}   refined {sd(r):5.1f}   corner move {mv:4.1f} px   guard {"keeps refined" if abs(sd(r)-sd(c2)) <= 0.1*sd(c2) else "REJECTS, uses raw"}'
+                hc, hi = vision._detect_half(gray); flown = sd(hc[list(hi.flatten()).index(j)]) if hi is not None and j in hi.flatten() else float('nan')
+                line += f'   half raw {sd(c2):5.1f}   refined {sd(r):5.1f}   as flown now {flown:5.1f}   corner move {mv:4.1f} px'
             else:
                 line += '   not found at half size'
             if n % 10 == 0: print('  ' + line, flush=True)

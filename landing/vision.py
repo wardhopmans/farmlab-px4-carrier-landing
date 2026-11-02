@@ -37,11 +37,21 @@ def _detect_half(gray):
     if ids is None:
         return corners, ids
     full = []
-    for c in corners:
-        c2 = (c * 2.0).astype(np.float32)                   # 4 corners in full-frame coordinates, within a pixel
+    side = lambda q: np.linalg.norm(np.roll(q.reshape(4, 2), -1, axis=0) - q.reshape(4, 2), axis=1).mean()
+    for c, i in zip(corners, ids.flatten()):
+        c2 = (c * 2.0).astype(np.float32)                   # 4 corners in full-frame coordinates
+        if side(c2) < 60:
+            # Near its floor the half-size search puts the quad a cell or two too wide on some
+            # frames, and refinement cannot recover from a start that far out (measured on the
+            # vehicle, 2026-11-02). A small marker is re-detected at full resolution in a window
+            # round it: a tenth of a millisecond, and the quad the full-frame search would give.
+            cx, cy = (int(v) for v in c2.reshape(4, 2).mean(axis=0)); r = int(max(40, 1.5 * side(c2)))
+            x0, y0 = max(0, cx - r), max(0, cy - r)
+            wc, wi, _ = _detect(gray[y0:cy + r, x0:cx + r])
+            if wi is not None and i in wi.flatten():
+                full.append(wc[list(wi.flatten()).index(i)] + np.array([x0, y0], np.float32)); continue
         r = cv2.cornerSubPix(gray, c2.copy().reshape(-1, 1, 2), (5, 5), (-1, -1), _SUBPIX).reshape(1, 4, 2)
-        side = lambda q: np.linalg.norm(np.roll(q.reshape(4, 2), -1, axis=0) - q.reshape(4, 2), axis=1).mean()
-        full.append(r if abs(side(r) - side(c2)) <= 0.1 * side(c2) else c2.reshape(1, 4, 2))   # refinement that wandered: keep the scaled corners
+        full.append(r if abs(side(r) - side(c2)) <= 0.1 * side(c2) else c2.reshape(1, 4, 2))
     return full, ids
 
 
