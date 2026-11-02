@@ -170,9 +170,16 @@ through `/robot/cmd_vel_controller/set_control_mode`; the remote controller driv
 MANUAL. The simplest place to run the node is the robot's own computer, which is already on
 its ROS 2 network. The robot hosts a WiFi access point named `Origin <serial>` (open unless a
 password was set); on it the robot is `192.168.192.1`, on a shared network `origin-<serial>.local`
-or the address on its display:
+or the address on its display. To have the robot on the lab's hotspot together with the Pi,
+the lock and the laptop, join its access point once and tell it the hotspot (it keeps both,
+and remembers it):
 
-    ssh -A avular@192.168.192.1          # password avular unless changed
+    sudo avular connectivity enable_client_mode -s <SSID, spaces escaped with \\> -p <password>
+
+After that the laptop stays on the hotspot and reaches the robot as `origin-<serial>.local`
+or the address on its display.
+
+    ssh -A avular@192.168.192.1          # password avular unless changed; on the hotspot, the robot's address there
     docker exec -it user /bin/bash       # the onboard user container: ROS 2 Humble, CycloneDDS
     ros2 topic list                      # must show /robot/cmd_vel_user
 
