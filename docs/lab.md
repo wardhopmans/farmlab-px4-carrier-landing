@@ -23,6 +23,10 @@ what the flights so far found is in `log.md`.
 
 ## Bench check, props off
 
+With no battery on the vehicle, `PX4_URL=none` stands in for the autopilot: a level
+attitude at `BENCH_ALT` metres (default 1.0), so the camera's measurements can be checked
+without powering the flight controller. Set `BENCH_ALT` to the height the vehicle is held at.
+
 The drone carried by hand over the board at 1 to 2 m, nose along the layout's forward:
 
     HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 MISSION=observe MAX_S=600 python3 -m landing.run results/obs/bench1.csv

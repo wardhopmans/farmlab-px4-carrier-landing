@@ -120,3 +120,18 @@ class Px4:
     def land(self):
         self.m.mav.command_long_send(self.sys, self.comp, _M.MAV_CMD_NAV_LAND, 0,
                                      0, 0, 0, 0, 0, 0, 0)
+
+
+class Bench:
+    """No autopilot: a level vehicle at BENCH_ALT metres, nothing armed, nothing sent.
+
+    PX4_URL=none selects it, for camera checks on the bench with props off and no
+    battery: the loop's own measurements are exercised, every command is a no-op.
+    """
+    def __init__(self):
+        alt = float(os.environ.get('BENCH_ALT', '1.0'))
+        self.pos, self.vel, self.q = (0.0, 0.0, -alt), (0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0)
+        self.armed = self.offboard_active = self.xy_valid = False
+    def poll(self): pass
+    def __getattr__(self, name):                          # send_*, offboard, hand_back, disarm, land: do nothing
+        return lambda *a, **k: None

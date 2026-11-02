@@ -97,7 +97,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     rot = g('camera.rotation_deg')
     on_frame = lambda gray, _t: vision.rotate(vision.detect_all(gray, cx, cy), rot) or None
     gz = Camera(g('camera.width'), g('camera.height'), on_frame) if HW else Gz(g('sim.world'), drone_name, carrier_name, on_frame=on_frame)
-    px4 = Px4()
+    px4 = __import__('landing.io_px4', fromlist=['Bench']).Bench() if os.environ.get('PX4_URL') == 'none' else Px4()   # PX4_URL=none: no autopilot on the bench
     fixsrc = io_ros.CarrierFix() if FIX == 'ros' else None       # the carrier's fix over ROS 2, or the sim's in-process model
     state = io_ros.StatePub() if (LINK == 'ros' or os.environ.get('STATE') == 'ros') else None   # the landing's state, for anyone listening
     desc = control.Descent(g('descent.hover_alt'), track_s, g('descent.rate'), cutoff)
