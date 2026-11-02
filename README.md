@@ -29,7 +29,7 @@ enters the loop.
 | `landing/io_ros.py` | the carrier's fix in, the landing's state out, over ROS 2 |
 | `ugv/beacon_node.py` | the carrier's position fix as `/carrier/fix`; only the simulated source exists |
 | `ugv/lock_node.py`, `ugv/lock_firmware/` | the carrier's lock bars: the ROS 2 bridge and the ESP32 firmware |
-| `ugv/drive_node.py` | drives the carrier round a square with filleted corners for a moving-carrier landing |
+| `ugv/drive_node.py` | drives the Avular Origin One round a square with filleted corners for a moving-carrier landing: `/robot/cmd_vel_user` in USER control mode, run from the robot's user container (`docs/lab.md`) |
 | `config.yaml` | every parameter in one place, tagged MEASURED, IDENTIFIED, DERIVED, CHOSEN or DESIGN; only CHOSEN ones are knobs |
 | `run.sh`, `tools/campaign.sh` | one simulated landing; a batch of them |
 | `sim/` | the world; the carrier and the vehicle models, generated from `config.yaml` before every run |

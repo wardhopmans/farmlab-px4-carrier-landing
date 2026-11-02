@@ -7,7 +7,13 @@ for a landing that tracks the markers. Speed ramps up at the start and the node 
 a zero command on any exit, so Ctrl-C always stops the robot.
 
     python3 -m ugv.drive_node --dry-run                      # print the schedule, no ROS
-    python3 -m ugv.drive_node --topic /cmd_vel --side 4 --radius 1 --speed 0.3 --laps 2
+    python3 -m ugv.drive_node --side 4 --radius 1 --speed 0.3 --laps 2
+
+Written for Avular's Origin One (docs/lab.md): the robot takes geometry_msgs/Twist on
+/robot/cmd_vel_user once its control mode is USER (30), set through the service
+/robot/cmd_vel_controller/set_control_mode. The node asks for that mode itself when the
+origin_msgs package is importable (inside the robot's user container it is); elsewhere it
+prints the `ros2 service call` to run first. Another robot: --topic and --no-mode.
 
 A landing needs a straight long enough for the hover and the descent: at 0.3 m/s and
 TRACK_S=5 that is about 3 m, so side >= 2*radius + 3. Yaw rate in the fillets is v/r; keep
@@ -26,7 +32,8 @@ def schedule(side, radius, speed):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--topic', default='/cmd_vel'); ap.add_argument('--side', type=float, default=4.0)
+    ap.add_argument('--topic', default='/robot/cmd_vel_user'); ap.add_argument('--side', type=float, default=4.0)
+    ap.add_argument('--no-mode', action='store_true', help='do not request the Origin One USER control mode')
     ap.add_argument('--radius', type=float, default=1.0); ap.add_argument('--speed', type=float, default=0.3)
     ap.add_argument('--laps', type=int, default=0, help='0 = until stopped')
     ap.add_argument('--ramp', type=float, default=1.5, help='s to reach speed from rest')
@@ -42,6 +49,21 @@ def main():
     from geometry_msgs.msg import Twist
     rclpy.init(); node = rclpy.create_node('carrier_drive'); pub = node.create_publisher(Twist, a.topic, 10)
     sign = -1.0 if a.clockwise else 1.0
+    if not a.no_mode:
+        try:
+            from origin_msgs.srv import SetControlMode
+            cli = node.create_client(SetControlMode, '/robot/cmd_vel_controller/set_control_mode')
+            if not cli.wait_for_service(timeout_sec=5.0):
+                raise SystemExit('no /robot/cmd_vel_controller/set_control_mode service: is this the robot\'s ROS 2 network?')
+            req = SetControlMode.Request(); req.mode.mode = 30                      # ControlMode.USER
+            fut = cli.call_async(req); rclpy.spin_until_future_complete(node, fut, timeout_sec=5.0)
+            if fut.result() is None or not fut.result().success:
+                raise SystemExit(f'USER control mode refused: {fut.result().message if fut.result() else "no answer"}')
+            node.get_logger().info('control mode USER')
+        except ImportError:
+            print('origin_msgs not importable here: set the mode by hand first, then rerun with --no-mode:\n'
+                  '  ros2 service call /robot/cmd_vel_controller/set_control_mode origin_msgs/srv/SetControlMode "{mode: {mode: 30}}"')
+            raise SystemExit(2)
     for sig in (signal.SIGTERM, signal.SIGHUP):                # a dropped SSH session or a kill must also stop the robot
         signal.signal(sig, lambda *_: (_ for _ in ()).throw(SystemExit(0)))
 

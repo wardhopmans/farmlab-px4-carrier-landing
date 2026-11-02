@@ -162,12 +162,34 @@ with it off and then on must report the same marker sizes and offsets.
 
 ## Driving the carrier
 
-For a landing on a moving carrier the Avular drives itself, open loop, round a square with
-filleted corners: four straights at a set speed joined by quarter-circle arcs. From the Pi
-or the laptop, on the robot's own command topic:
+For a landing on a moving carrier the Avular Origin One drives itself, open loop, round a
+square with filleted corners: four straights at a set speed joined by quarter-circle arcs.
+The robot's interface (Avular's Origin One documentation, avular-robotics.github.io/origin_one):
+it takes `geometry_msgs/Twist` on `/robot/cmd_vel_user` once its control mode is USER, set
+through `/robot/cmd_vel_controller/set_control_mode`; the remote controller drives it in
+MANUAL. The simplest place to run the node is the robot's own computer, which is already on
+its ROS 2 network. The robot hosts a WiFi access point named `Origin <serial>` (open unless a
+password was set); on it the robot is `192.168.192.1`, on a shared network `origin-<serial>.local`
+or the address on its display:
 
-    python3 -m ugv.drive_node --dry-run                                    # prints the schedule, drives nothing
-    python3 -m ugv.drive_node --topic <cmd topic> --side 4 --radius 1 --speed 0.3 --laps 2
+    ssh -A avular@192.168.192.1          # password avular unless changed
+    docker exec -it user /bin/bash       # the onboard user container: ROS 2 Humble, CycloneDDS
+    ros2 topic list                      # must show /robot/cmd_vel_user
+
+Copy `ugv/drive_node.py` into `/data/user` on the robot (`scp ugv/drive_node.py avular@192.168.192.1:/data/user/`),
+then from inside the container:
+
+    python3 /data/user/drive_node.py --dry-run                          # prints the schedule, drives nothing
+    python3 /data/user/drive_node.py --side 4 --radius 1 --speed 0.2 --laps 1   # first lap: slow, deck empty
+    python3 /data/user/drive_node.py --side 4 --radius 1 --speed 0.3 --laps 2   # the landing
+
+The node asks for the USER mode itself; if the robot refuses ("transition not allowed") the
+remote controller still holds it: release the controller's drive and try again. The two
+E-stop buttons on the robot cut motor power at any time, and the robot does not drive
+without its remote transmitter in contact. From a laptop instead of the robot, Avular's
+Zenoh bridge (`zenoh-bridge-ros2dds -m client -e tcp/192.168.192.1:7447`, CycloneDDS,
+a ROS_DOMAIN_ID different from the robot's) joins the laptop to the same topics, but
+`origin_msgs` must then be built on the laptop for the mode request.
 
 Three numbers set the geometry. The straight must be long enough for the hover and the
 descent, about 3 m at 0.3 m/s with `TRACK_S=5`, so `side >= 2*radius + 3`. The yaw rate in
