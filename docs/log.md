@@ -345,3 +345,13 @@ decoded or drawn on the vehicle; `tools/draw_rec.py` redoes the detection on the
 frames afterwards and draws it with the CSV's phase and offset. `REC_DRAW=1` keeps the live
 drawn `.avi` for a showcase. Bench check of the same day, to be read from the CSVs:
 `rate_norec.csv` against `rate_rec.csv` with the old recorder.
+
+## 2026-11-02: the carrier drives itself
+
+The Avular Origin One drove its first open-loop lap from `ugv/drive_node.py` inside its
+`user` container: USER control mode granted over the service after `X` on the PS4
+controller, Twist on `/robot/cmd_vel_user` at 20 Hz, a 3 m square with 1 m fillets at
+0.2 m/s, odometry recorded. The robot joined the lab hotspot as a WiFi client beside its
+own access point, so the Pi, the lock, the laptop and the carrier share one network.
+The procedure is in `docs/lab.md`, "Driving the carrier".
+

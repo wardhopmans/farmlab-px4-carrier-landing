@@ -164,52 +164,54 @@ with it off and then on must report the same marker sizes and offsets.
 
 For a landing on a moving carrier the Avular Origin One drives itself, open loop, round a
 square with filleted corners: four straights at a set speed joined by quarter-circle arcs.
-The robot's interface (Avular's Origin One documentation, avular-robotics.github.io/origin_one):
-it takes `geometry_msgs/Twist` on `/robot/cmd_vel_user` once its control mode is USER, set
-through `/robot/cmd_vel_controller/set_control_mode`; the remote controller drives it in
-MANUAL. The simplest place to run the node is the robot's own computer, which is already on
-its ROS 2 network. The robot hosts a WiFi access point named `Origin <serial>` (open unless a
-password was set); on it the robot is `192.168.192.1`, on a shared network `origin-<serial>.local`
-or the address on its display. To have the robot on the lab's hotspot together with the Pi,
-the lock and the laptop, join its access point once and tell it the hotspot (it keeps both,
-and remembers it):
+The robot's interface (Avular's Origin One documentation, avular-robotics.github.io/origin_one,
+confirmed on the lab's robot 2026-11-02): it takes `geometry_msgs/Twist` on
+`/robot/cmd_vel_user` once its control mode is USER, granted through
+`/robot/cmd_vel_controller/set_control_mode` and handed back through `.../reset_control_mode`;
+the topic is not listed until the mode is granted. The PS4 controller decides whether it is:
+`O` is manual drive on the sticks, `X` releases the robot to velocity scripts. Press `X`
+before starting the node, or it answers "transition not allowed".
 
+The node runs on the robot's own computer, inside its `user` container (ROS 2 Humble,
+`origin_msgs` present, you are `user` in `~/ws`; `/data/user` on the robot is NOT visible
+inside it). The robot's own WiFi is `Origin <serial>`, address `192.168.192.1`; once, from
+there, put it on the lab's hotspot beside the Pi, the lock and the laptop (it keeps both
+networks and remembers the hotspot):
+
+    ssh -A avular@192.168.192.1                                        # password avular unless changed
     sudo avular connectivity enable_client_mode -s <SSID, spaces escaped with \\> -p <password>
+    ip -4 addr show wlan0 | grep inet                                  # its address on the hotspot from now on
+    mkdir -p /data/user/farmlab
 
-After that the laptop stays on the hotspot and reaches the robot as `origin-<serial>.local`
-or the address on its display.
+Getting the node there goes through the Pi (the robot cannot open a session to the Pi; the
+Pi can to the robot). On the Pi, after `git pull`, then on the robot:
 
-    ssh -A avular@192.168.192.1          # password avular unless changed; on the hotspot, the robot's address there
-    docker exec -it user /bin/bash       # the onboard user container: ROS 2 Humble, CycloneDDS
-    ros2 topic list                      # must show /robot/cmd_vel_user
+    scp ugv/drive_node.py avular@<robot>:/data/user/farmlab/                        # on the Pi
+    docker cp /data/user/farmlab/drive_node.py user:/home/user/ws/drive_node.py     # on the robot
+    docker exec -it user /bin/bash                                                  # into the container
 
-Copy `ugv/drive_node.py` into `/data/user` on the robot (`scp ugv/drive_node.py avular@192.168.192.1:/data/user/`),
-then from inside the container:
+Inside the container:
 
-    python3 /data/user/drive_node.py --dry-run                          # prints the schedule, drives nothing
-    python3 /data/user/drive_node.py --side 4 --radius 1 --speed 0.2 --laps 1   # first lap: slow, deck empty
-    python3 /data/user/drive_node.py --side 4 --radius 1 --speed 0.3 --laps 2 --odom /data/user/carrier_1.csv   # the landing
+    python3 ~/ws/drive_node.py --dry-run                                               # prints the schedule, drives nothing
+    python3 ~/ws/drive_node.py --side 3 --radius 1 --speed 0.2 --laps 1 --odom ~/ws/lap_test.csv   # first lap: slow, deck empty
+    python3 ~/ws/drive_node.py --side 5 --radius 1 --speed 0.3 --laps 2 --odom ~/ws/carrier_1.csv  # the landing
 
-The node asks for the USER mode itself and hands it back when it stops. The PS4 controller
-decides whether that is allowed: `O` is manual drive on the sticks, `X` releases the robot
-to velocity scripts; press `X` before starting the node, or it answers "transition not
-allowed". `--odom results/carrier_<n>.csv` records the robot's own odometry while it drives,
-the carrier's path to lay next to the landing's log. The two
-E-stop buttons on the robot cut motor power at any time, and the robot does not drive
-without its remote transmitter in contact. From a laptop instead of the robot, Avular's
-Zenoh bridge (`zenoh-bridge-ros2dds -m client -e tcp/192.168.192.1:7447`, CycloneDDS,
-a ROS_DOMAIN_ID different from the robot's) joins the laptop to the same topics, but
-`origin_msgs` must then be built on the laptop for the mode request.
+`--odom` records the robot's own odometry (`/robot/odom`) while it drives, the carrier's path
+to lay next to the landing's log; `docker cp user:/home/user/ws/carrier_1.csv /data/user/farmlab/`
+on the robot brings it out, and the Pi's `scp` takes it home.
 
 Three numbers set the geometry. The straight must be long enough for the hover and the
 descent, about 3 m at 0.3 m/s with `TRACK_S=5`, so `side >= 2*radius + 3`. The yaw rate in
 the fillets is `speed/radius`; keep it at or below 0.3 rad/s, the fastest turn the
 simulation campaigns covered. And hand over to Offboard on a straight, not in a corner.
 
-The node sends a zero command on Ctrl-C, on a kill, and on a dropped SSH session, so the
-robot stops when the node does. The robot's own manual controller stays the override: it
-must be switched to accept velocity commands before the node is started, and switching it
-back to manual stops the square at once.
+The node sends a zero command and hands the mode back on Ctrl-C, on a kill, and on a
+dropped SSH session, so the robot stops when the node does. The controller's stop and the
+two red buttons on the robot cut it at any time, and the robot does not drive without its
+remote transmitter in contact. From a laptop instead of the robot, Avular's Zenoh bridge
+(`zenoh-bridge-ros2dds -m client -e tcp/<robot>:7447`, CycloneDDS, a ROS_DOMAIN_ID different
+from the robot's) joins the laptop to the same topics, but `origin_msgs` must then be built
+on the laptop for the mode request.
 
 ## After the flight
 
