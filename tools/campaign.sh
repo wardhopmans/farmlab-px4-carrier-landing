@@ -11,6 +11,10 @@ set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); N=${1:-10}; shift || true
 CELLS=("$@"); [ ${#CELLS[@]} -gt 0 ] || CELLS=("p 0.0" "p 0.15" "pi 0.0" "pi 0.15" "pid 0.0" "pid 0.15")
 DIR=${CAMPAIGN_DIR:-$HERE/results/campaign}; mkdir -p "$DIR"
+# One campaign at a time. Two loops racing on the same machine interleave their writes
+# into each other's logs and corrupt both; it cost a night's data on 2026-11-02.
+exec 9>"${TMPDIR:-/tmp}/campaign.lock"
+flock -n 9 || { echo "campaign.sh: another campaign is already running - refusing to start"; exit 1; }
 for cell in "${CELLS[@]}"; do
   set -- $cell; law=$1; yaw=$2; hdg=${3:-}
   for i in $(seq 1 $N); do
