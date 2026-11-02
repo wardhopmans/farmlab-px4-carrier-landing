@@ -30,6 +30,7 @@ SOURCES = [('results/campaign_rate33', '{law}_yaw0p0',      'straight'),
            ('results/rate_s7p5',       '{law}_yaw0p0_off',  'straight'),
            ('results/rate2_s11',       '{law}_yaw0p0_off',  'straight'),
            ('results/rate2_s15',       '{law}_yaw0p0_off',  'straight'),
+           ('results/rate2_s20',       '{law}_yaw0p0_off',  'straight'),
            ('results/rate2_s25',       '{law}_yaw0p0_off',  'straight'),
            ('results/campaign_offset', '{law}_yaw0p0_off',  'straight'),
            ('results/campaign_offset', '{law}_yaw0p15_off', 'turning')] + \
