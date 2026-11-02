@@ -44,7 +44,11 @@ monitor at boot):
 
     python3 -m ugv.lock_node --udp <ip>:4210 --auto
 
-Terminal 2 on the Pi, before arming:
+Terminal 2 on the Pi, before arming. `tools/fly.sh` runs the line below with the lab's
+standing settings and numbers the run itself (the next free `results/land/c<N>`), so every
+start, failed ones included, keeps its own files; a knob in front overrides its default
+(`TRACK_S=20 tools/fly.sh`, `FF=1 tools/fly.sh`), and `tools/fly.sh m` starts another series.
+The full line, for when something else is wanted:
 
     N=1; STATE=ros TRACK_S=20 REC=results/land/l$N.mjpeg HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 MISSION=land EV=1 AUTO_OFFBOARD=1 MAX_V=0.5 MAX_S=900 python3 -m landing.run results/land/l$N.csv 0 - pid
 
@@ -60,8 +64,8 @@ heading instead of turning onto the board's.
 2. The pilot arms with the markers out of view, takes off in Altitude mode and hovers over the
    board between 1.5 and 2.5 m; over a moving deck, follow it at 1.8 to 2 m (lower, the
    loop's lag walks the markers out of the frame before the integrator has caught up).
-   Count `N` up on every start of the script, failed attempts included: the files are
-   overwritten otherwise. With `EV=1` the markers become the autopilot's position source,
+   `tools/fly.sh` numbers every start by itself; with the full line, count `N` up on every
+   start, failed attempts included, or the files are overwritten. With `EV=1` the markers become the autopilot's position source,
    and `ekf xy valid` appears once they are seen.
 3. Hand-over: after two seconds of markers near the nadir (offset under 0.35 times the height),
    above 0.8 m, vertical speed under 0.3 m/s and a valid position, the script prints `requesting
