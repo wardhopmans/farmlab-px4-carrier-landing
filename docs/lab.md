@@ -150,7 +150,7 @@ detections a second against 28.7 on the bench without it: decoding and re-encodi
 frame on a second core still took the detector past the 33 ms frame period. The stored
 recording is drawn afterwards:
 
-    python3 tools/draw_rec.py results/land/l1.mjpeg results/land/l1.csv     # -> l1_drawn.avi
+    python3 tools/draw_rec.py lab_<date>/land/l1.mjpeg lab_<date>/land/l1.csv     # on the PC -> l1_drawn.avi
 
 `REC_DRAW=1` draws live and writes an `.avi` for a showcase, at the old cost. After a flight
 the rate is in the CSV: distinct `det_t` values a second over the tracking phase. The second halves every marker's detection range (the

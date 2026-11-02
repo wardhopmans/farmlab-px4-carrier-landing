@@ -7,7 +7,8 @@ REC=<file>.mjpeg on the vehicle stores the camera's JPEG frames untouched, so th
 keeps its rate; this redoes the detection on every stored frame with the same detector
 (DETECT_HALF as in flight) and draws it as the live REC_DRAW=1 recorder would, with the
 run's phase, height and offset from the CSV row that saw the frame. Output: MJPG .avi at
-the camera's 30 frames a second, next to the recording unless named.
+the camera's 30 frames a second, next to the recording unless named. Run it on the PC after
+copying the results; on the Pi it takes minutes.
 """
 import csv, os, sys
 import cv2
@@ -41,6 +42,8 @@ def main(rec, run_csv, out=None):
         txt = f"{r['phase']}  alt {float(r['alt']):.2f} m" + (f"  e ({float(r['e_n']):+.2f}, {float(r['e_e']):+.2f}, {float(r['e_d']):+.2f}) m" if r['e_n'] else '')
         cv2.putText(frame, txt, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 255, 255), 2)
         wr.write(frame)
+        if k % 300 == 0:
+            print(f'{k} frames', flush=True)
     if wr is not None:
         wr.release()
     print(f'{k} frames -> {out}')
