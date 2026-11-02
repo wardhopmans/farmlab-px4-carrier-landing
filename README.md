@@ -174,7 +174,8 @@ The landing itself is one command on the Pi:
 | `MAX_V` [`control.max_v`] | horizontal command clamp, m/s; 0.5 in the lab |
 | `MAX_S` [400] | time guard, s |
 | `STATE` | `ros`: publish `/landing/phase`, `/landing/carrier_estimate`, `/landing/error` also with `LINK=mavlink`; the lock chain listens |
-| `REC` | vehicle: record the camera with the detections drawn to this `.avi` (costs half the frame rate) |
+| `REC` | vehicle: record the camera's own JPEG frames to this `.mjpeg`, untouched: no cost to the detector; `tools/draw_rec.py <rec> <csv>` draws the detections afterwards |
+| `REC_DRAW` [0] | 1: draw the detections live and encode an `.avi` instead, for a showcase; costs the detector every other frame on the Pi 4 |
 | `REC_DIR`, `REC_FPS` [10] | simulation: record every camera at `REC_FPS` frames per simulated second |
 | `CHECK` [1] | 0: no ground truth touches the mission (every campaign) |
 | `SPEED` [`carrier.speed`], `CARRIER_YAW`, `WORLD` | simulation: the carrier's speed, its start heading in radians, another world file |

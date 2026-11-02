@@ -46,7 +46,7 @@ monitor at boot):
 
 Terminal 2 on the Pi, before arming:
 
-    N=1; STATE=ros TRACK_S=20 REC=results/land/l$N.avi HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 MISSION=land EV=1 AUTO_OFFBOARD=1 MAX_V=0.5 MAX_S=900 python3 -m landing.run results/land/l$N.csv 0 - pid
+    N=1; STATE=ros TRACK_S=20 REC=results/land/l$N.mjpeg HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 MISSION=land EV=1 AUTO_OFFBOARD=1 MAX_V=0.5 MAX_S=900 python3 -m landing.run results/land/l$N.csv 0 - pid
 
 `0 - pid` are the carrier yaw rate (unused on the vehicle), the beacon noise (default) and the
 law. On the vehicle `FF` and `CUTOFF` default to 0: no feedforward, the loop closed to the last
@@ -142,9 +142,18 @@ discovery), give each the other's address, on both machines with the addresses s
 
 Flight a13 ran the loop at 17 Hz but the detector at 10.9 frames a second, and the
 simulation needs about 20 on a moving carrier. `tools/pi_timing.py` prints where each
-frame's time goes on the Pi. Two things raise the rate: the recorder now encodes on its own
-thread, and `DETECT_HALF=1` in front of the flight command searches a half-size frame and
-refines the corners at full size. The second halves every marker's detection range (the
+frame's time goes on the Pi. Three things raise the rate: the camera's JPEG bytes are decoded
+straight to grey, the recorder stores those bytes untouched (`REC=<file>.mjpeg`), and
+`DETECT_HALF=1` in front of the flight command searches a half-size frame and refines the
+corners at full size. Flight c1 (2 November) with the old drawing recorder ran at 16.3
+detections a second against 28.7 on the bench without it: decoding and re-encoding every
+frame on a second core still took the detector past the 33 ms frame period. The stored
+recording is drawn afterwards:
+
+    python3 tools/draw_rec.py results/land/l1.mjpeg results/land/l1.csv     # -> l1_drawn.avi
+
+`REC_DRAW=1` draws live and writes an `.avi` for a showcase, at the old cost. After a flight
+the rate is in the CSV: distinct `det_t` values a second over the tracking phase. The second halves every marker's detection range (the
 50 mm marker from about 2.6 m to 1.3 m), which costs nothing in the descent and a few
 centimetres at the hover, where the larger markers carry the aim point. It is a compromise
 for this companion computer, not a design choice: leave it off wherever the computer can

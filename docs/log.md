@@ -339,3 +339,9 @@ level vehicle: the 150 mm face 5 to 8 cm below the 50 mm one (three paired detec
 270 mm face 1.5 cm below the 150 mm one, where the ruler says 9 and 0, and a static hold on
 a support said 2 and unknown. The flight sets `dz`; a hold on a support is not level enough
 for a centimetre comparison across 30 cm of deck (a 13 degree tilt makes the 7 cm).
+
+The recorder now writes the camera's JPEG frames as they arrive (`REC=<file>.mjpeg`), nothing
+decoded or drawn on the vehicle; `tools/draw_rec.py` redoes the detection on the stored
+frames afterwards and draws it with the CSV's phase and offset. `REC_DRAW=1` keeps the live
+drawn `.avi` for a showcase. Bench check of the same day, to be read from the CSVs:
+`rate_norec.csv` against `rate_rec.csv` with the old recorder.

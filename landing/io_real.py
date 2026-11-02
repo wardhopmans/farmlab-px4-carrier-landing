@@ -5,12 +5,15 @@ Structural settings only, applied at start (docs/decisions.md): automatic exposu
 frame-rate drop disabled, autofocus off at infinity, 50 Hz flicker filter. No hand-set
 exposure or gain - the camera must stay a general camera. CAM_DEV is a V4L2 index or, for a
 bench test, a video file. Detections carry the capture time; the attitude is paired with
-them in the mission exactly as for the simulated camera. REC=file.avi records the view
-with the detections drawn (MJPG), encoded on a worker thread behind a bounded queue so
-the detector never waits for the disk; a slow disk drops recorded frames, not detections.
-The camera hands over its JPEG bytes as sent and the detector decodes them straight to
-grey: half the cost of decoding colour and converting, which on the Pi 4 was the difference
-between keeping up with 30 frames a second and catching every other one.
+them in the mission exactly as for the simulated camera. REC=file.mjpeg records the camera's
+own JPEG frames as they arrive, written by a worker thread behind a queue so the detector
+never waits for the disk: no decode and no encode, every frame kept, nothing drawn. The
+detections are drawn afterwards by tools/draw_rec.py from the recording and the run's CSV.
+REC_DRAW=1 instead draws them live and encodes an .avi (the showcase mode), which decodes
+and re-encodes every frame on another core and in flight c1 cost the detector every other
+frame. The camera hands over its JPEG bytes as sent and the detector decodes them straight
+to grey: half the cost of decoding colour and converting, which on the Pi 4 was the
+difference between keeping up with 30 frames a second and catching every other one.
 """
 import atexit, os, queue, subprocess, threading, time
 import cv2
@@ -45,12 +48,17 @@ class Camera:
         self.stop = True; self.thread.join(timeout=2.0)
         if self.rec is not None:
             self.q.put(None); self.writer.join(timeout=5.0)
-            self.rec.release(); self.rec = None
+            (self.rec.release if self.draw else self.rec.close)(); self.rec = None
+            if self.dropped:
+                print(f'[camera] recording dropped {self.dropped} frames (disk behind the camera)', flush=True)
 
     def _encode(self):
-        """The recorder's thread: draw the detections and write, off the detection loop."""
+        """The recorder's thread, off the detection loop: the JPEG bytes as sent, or (REC_DRAW=1) decoded, drawn, re-encoded."""
         while (job := self.q.get()) is not None:
             frame, det = job
+            if not self.draw:
+                self.rec.write(frame.tobytes() if frame.ndim != 3 else cv2.imencode('.jpg', frame)[1].tobytes())
+                continue
             frame = self._colour(frame)                       # the recorder decodes its own colour copy, off the detector
             for i, (u, v, s, *_) in (det or {}).items():
                 c = (int(frame.shape[1] / 2 + u), int(frame.shape[0] / 2 + v))
@@ -89,14 +97,18 @@ class Camera:
                     self.det, self.det_t = det, t
             if os.environ.get('REC'):
                 if self.rec is None:
-                    h, w = self._colour(frame).shape[:2]
-                    self.rec = cv2.VideoWriter(os.environ['REC'], cv2.VideoWriter_fourcc(*'MJPG'), 15, (w, h))
-                    self.q = queue.Queue(maxsize=8)
+                    self.draw, self.dropped = os.environ.get('REC_DRAW', '0') == '1', 0
+                    if self.draw:
+                        h, w = self._colour(frame).shape[:2]
+                        self.rec = cv2.VideoWriter(os.environ['REC'], cv2.VideoWriter_fourcc(*'MJPG'), 15, (w, h))
+                    else:
+                        self.rec = open(os.environ['REC'], 'wb')
+                    self.q = queue.Queue(maxsize=8 if self.draw else 64)   # 64 JPEG frames is ~6 MB, two seconds of a stalled disk
                     self.writer = threading.Thread(target=self._encode, daemon=True); self.writer.start()
                 try:
                     self.q.put_nowait((frame, det))           # a full queue drops this frame from the video only
                 except queue.Full:
-                    pass
+                    self.dropped += 1
 
     def latest_detection(self):
         with self.lock:
