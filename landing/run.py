@@ -173,7 +173,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 mk = markers[i]
                 ps = geometry.marker_heading_ned(u_px, v_px, up_u, up_v, q, fx) - math.radians(mk.get('rot', 0))   # the deck's heading, from this marker
                 lv = geometry.carrier_to_ned(mk['x'] - aim[0], mk['y'] - aim[1], ps)
-                es.append(geometry.marker_offset_ned(u_px, v_px, s_px, q, fx, mk['size'], cam_xyz) - np.array([lv[0], lv[1], 0.0]))
+                es.append(geometry.marker_offset_ned(u_px, v_px, s_px, q, fx, mk['size'], cam_xyz) - np.array([lv[0], lv[1], -mk.get('dz', 0.0)]))   # dz: this marker's face above the aim marker's
                 ws.append(s_px ** 2); cs += ws[-1] * math.cos(ps); ss += ws[-1] * math.sin(ps)
             e = np.average(es, axis=0, weights=ws); psi = math.atan2(ss, cs)
             last_ed = e[2]

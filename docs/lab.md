@@ -13,7 +13,7 @@ what the flights so far found is in `log.md`.
   every marker's top edge pointing along the carrier's forward direction. Marker positions and
   sizes are `markers:` in `config.yaml`; a real deck with other positions changes those lines only.
   Another deck is another list: `MARKERS=markers_avular_new` in front of the command selects the carrier's
-  three-marker layout with the 270 mm sheet (`markers_avular` is the earlier two-marker one); `rot` on a marker
+  three-marker layout with the 270 mm sheet (`markers_avular` is the earlier two-marker one); `dz` on a marker is its face height relative to the aim marker's (metres, negative = lower); `rot` on a marker
   says how far its top edge is turned from forward.
 - `tools/selftest.py` on the Pi after a `git pull`.
 - The pilot's switches: Offboard on switch 5, the mode switch on channel 7 (Manual, Altitude,
