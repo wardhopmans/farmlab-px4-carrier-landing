@@ -6,6 +6,44 @@ autopilot over USB. The laptop, the Pi and the carrier's ESP32 share one phone h
 laptop reaches the Pi over ssh. The autopilot's parameters and the installs are in the README;
 what the flights so far found is in `log.md`.
 
+## The moving-carrier landing, start to finish
+
+The whole experiment on one page; the sections below hold the detail of each step. Four
+devices on the phone's hotspot: the laptop, the Pi (`172.20.10.10`), the carrier's lock
+controller (`.11`) and the Avular (`.4`); the hotspot's own screen must be open on the phone
+while a device joins. Three terminals on the laptop: robot, Pi lock, Pi flight.
+
+1. **Power, in this order.** Hotspot up, its screen open. Avular on; wait for solid green
+   corners, twist out both red stops, PS4 controller on until its light is solid blue.
+   Lock: motors plugged in, the pack through its fuse, then the ESP32 on its power bank.
+   Vehicle last, battery on the deck with the markers out of the camera's view.
+2. **Robot terminal.** `ssh -A avular@172.20.10.4`, `docker exec -it user /bin/bash`,
+   `python3 ~/ws/drive_node.py --dry-run`. Park the carrier at the start of a straight
+   with 20 s of straight ahead. Press `X` on the controller. Do not start the node yet.
+3. **Pi lock terminal.** `ssh x500-pi@172.20.10.10`, `cd farmlab-px4-carrier-landing`,
+   `git pull`, define `lk` (below), `lk ?` answers; `lk open` if the bars are closed;
+   then `python3 -m ugv.lock_node --udp 172.20.10.11:4210 --auto`, which opens the bars
+   on the vehicle's arming and closes them on touchdown.
+4. **Pi flight terminal.** After any change to the deck: the layout and seated checks
+   (bench section). Then `TRACK_S=20 tools/fly.sh`: it numbers the run, records, and
+   prints a line a second. The pilot arms, takes off in Altitude mode and hovers over the
+   parked deck at about 2 m until the script prints `requesting OFFBOARD` and
+   `OFFBOARD at ... tracking`.
+5. **Start the carrier** on that line: `python3 ~/ws/drive_node.py --side 3 --radius 1 --speed 0.2 --laps 0`
+   in the robot terminal. The loop follows; the descent begins by itself 20 s after the
+   hand-over, and the deck rule disarms on touchdown (`TOUCHDOWN`), which closes the bars.
+6. **Stop, in this order.** Ctrl-C the drive node (the robot halts and hands its mode back),
+   Ctrl-C `fly.sh` (closes the recording), `lk open` to free the vehicle. The pilot's
+   Offboard switch takes the vehicle back at any moment; the controller's stop and the red
+   buttons halt the robot at any moment.
+7. **Per start, write down** the hand-over height and the outcome; per landing, the skids'
+   position relative to the 50 mm marker, forward and sideways. The files are
+   `results/land/c<N>.*`; copy them off the Pi at the end of the day (last section).
+
+A static-carrier landing is the same without steps 2 and 5. Hand-over over the moving deck
+by hand is possible from 1.8 m and above (log, 2 November) but needs the pilot to follow the
+deck; the parked hand-over is the procedure.
+
 ## Before the day
 
 - Markers from `docs/print`, printed at 100 % (the 100 mm bar on every sheet is the check), fixed
