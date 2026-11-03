@@ -52,8 +52,11 @@ class StatePub:
     def __init__(self):
         self.node = _node('landing_state')
         from rclpy.qos import QoSProfile, DurabilityPolicy
-        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)   # a late listener still gets the last phase
-        self.p_phase = self.node.create_publisher(String, '/landing/phase', latched)
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.p_phase = self.node.create_publisher(String, '/landing/phase', 10)
+        # the events the carrier acts on, apart from the 20 Hz phase stream that would overwrite them within a tick:
+        # the last event stays for a late listener (takeoff until touchdown, touchdown until the next takeoff)
+        self.p_event = self.node.create_publisher(String, '/landing/event', latched)
         self.p_est = self.node.create_publisher(TwistStamped, '/landing/carrier_estimate', 10)
         self.p_err = self.node.create_publisher(Vector3Stamped, '/landing/error', 10)
 
@@ -61,6 +64,8 @@ class StatePub:
         """est: (v_north, v_east, heading, yaw_rate) or None; e: NED error or None."""
         now = self.node.get_clock().now().to_msg()
         self.p_phase.publish(String(data=phase))
+        if phase in ('takeoff', 'touchdown'):
+            self.p_event.publish(String(data=phase))
         if est is not None:
             m = TwistStamped(); m.header.stamp = now; m.header.frame_id = 'local_ned'
             m.twist.linear.x, m.twist.linear.y = float(est[0]), float(est[1])

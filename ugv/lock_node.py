@@ -6,8 +6,8 @@ or over WiFi (UDP, the address the firmware prints at boot).
 
 Services (std_srvs/Trigger): /carrier/lock/home, /carrier/lock/close, /carrier/lock/open.
 Topic /carrier/lock/state (String): the firmware's answer to `?`, twice a second.
---auto: close when the landing's phase (/landing/phase) changes to touchdown, the drone's own
-declaration of contact, and open when it changes to takeoff, the drone armed while still held; a deck
+--auto: close on the landing's touchdown event (/landing/event, latched), the drone's own
+declaration of contact, and open on its takeoff event, the drone armed while still held; a deck
 contact switch is to become the second condition for closing. The bars close only if the landing's last
 offset to the aim point (/landing/error) was within --close-within metres: a landing beside the bars
 does not get them (4 Nov 2026). The word is always sent on the change:
@@ -61,8 +61,8 @@ class Lock(Node):
             self.create_service(Trigger, f'/carrier/lock/{name}', lambda rq, rs, n=name: self.serve(n, rs))
         self.auto, self.closed, self.phase = auto, False, None
         from rclpy.qos import QoSProfile, DurabilityPolicy
-        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)   # matches the script's latched phase
-        self.create_subscription(String, '/landing/phase', self.on_phase, latched)
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)   # the script's latched events
+        self.create_subscription(String, '/landing/event', self.on_phase, latched)   # takeoff / touchdown, the last one kept
         self.create_timer(0.5, self.poll)
         self.poll(); self.get_logger().info(f'lock bars: {self.send("?")}, {"closed" if self.closed else "open"}, auto {"on" if auto else "off"}')
 
@@ -79,7 +79,7 @@ class Lock(Node):
         if m.data == self.phase:                                   # only a change of phase counts
             return
         self.phase = m.data
-        self.get_logger().info(f'landing phase: {m.data}')
+        self.get_logger().info(f'landing event: {m.data}')
         if not self.auto:
             return
         word = {'touchdown': 'close', 'done': 'close', 'takeoff': 'open'}.get(m.data)
