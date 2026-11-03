@@ -13,15 +13,18 @@ thesis section is written from this file.
 | Stepper motor | NEMA 17, 0.41 N m, 1.7 A | 2 | one per lock bar, on a TR8x2 lead screw (2 mm lead) |
 | Battery | Tattu 4S LiPo, 3700 mAh, 14.8 V, XT60 | 1 | motor supply |
 | Fuse holder, in-line, 5x20 mm | with a slow 1.6 A glass fuse | 1 | on the pack lead; also the manual disconnect |
-| Electrolytic capacitor | across the motor supply beside the drivers | 1 | buffers the drivers' chopping against the pack lead |
+| Electrolytic capacitor, 100 µF | across the supply rails at rows 12 and 21, one beside each driver | 2 | buffers the drivers' chopping against the pack lead |
 | Breadboard, 17 cm | | 1 | carries the controller, the modules and the decoupling |
 | USB power bank | 5 V | 1 | controller supply, separate from the motors |
 
 The bench prototype ran the motors from a 24 V 5 A mains adapter (DC jack 5.5/2.1 mm); the
-moving platform runs them from the pack. Endstop modules were bought and are not used: the
+moving platform runs them from the pack, whose leads take the adapter's holes at the top of the
+right-hand power strips (red rows 2-3, blue rows 4-5). Endstop modules were bought and are not used: the
 firmware keeps the bar position in flash and homes against the mechanical stop.
 
 ## Wiring
+
+`breadboard_wiring.svg` is the board hole by hole, with the wire list; the table is the signal view of the same thing.
 
 | signal | ESP32 pin | note |
 |---|---|---|
