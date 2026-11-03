@@ -85,7 +85,9 @@ and the bars close. Park the carrier with 4 m of floor ahead of it before step 4
 Per start: the hand-over height and the outcome (landed / handed back / pilot took over).
 The skid position is the camera's last offset in the CSV: seated, the chain reads the aim
 point within 2 cm (bench check), so no ruler is needed and the bars may close at once.
-The run's files are `results/land/c<N>.csv`, `.mjpeg`, `.log`.
+The run's files are `results/land/c<N>.csv`, `.mjpeg`, `.log`. A false start that should not
+count: `tools/drop_last.sh` deletes the last run of the series, on the Pi and in the data
+repository, and the next `fly.sh` reuses its number.
 
 ### 8. The logs leave the Pi by themselves
 
