@@ -79,6 +79,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     turn_hold = math.radians(float(os.environ.get('TURN_HOLD', '0')))   # deg/s: the deck turning faster than this pauses the
     turn_hold_alt = float(os.environ.get('TURN_HOLD_ALT', '0.6'))        # descent above this height, until straight and settled
     turn_hold_max = float(os.environ.get('TURN_HOLD_MAX', '20'))          # s: a deck that never stops turning (a circle) is committed to after this
+    turn_hold_top = float(os.environ.get('TURN_HOLD_TOP', '1.2'))          # m: above this the frame is wide enough to descend through a corner
     psi_hist, holding, hold_since = [], False, None
     cutoff = float(os.environ.get('CUTOFF', 0.0 if HW else g('descent.cutoff_alt')))  # below it the loop is open; none on the vehicle (docs/decisions.md 2026-10-13)
     yaw_hold = os.environ.get('YAW_HOLD', '0') == '1'                   # HW: keep the heading of the hand-over instead of turning onto the deck's
@@ -281,7 +282,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     else:
                         is_settled = not turning
                     # a corner during the descent: hold the height while the deck turns, resume once straight and settled
-                    if phase == 'descend' and not holding and turning and alt > turn_hold_alt:
+                    if phase == 'descend' and not holding and turning and turn_hold_alt < alt < turn_hold_top:
                         holding, hold_since = True, t_sim; print(f'[run] corner: deck turning {math.degrees(turn_rate):.0f} deg/s, holding at {alt:.2f} m', flush=True)
                     elif holding and (is_settled or t_sim - hold_since > turn_hold_max):
                         print('[run] straight again: resuming the descent' if is_settled else f'[run] still turning after {turn_hold_max:.0f} s: descending anyway', flush=True)
@@ -473,7 +474,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     holding = False; settled_since = None; print('[run] straight again: resuming the descent', flush=True)
                 elif t_sim - hold_since > turn_hold_max:
                     holding = False; print(f'[run] still turning after {turn_hold_max:.0f} s: descending anyway', flush=True)
-            elif phase == 'descend' and turning and alt > turn_hold_alt:
+            elif phase == 'descend' and turning and turn_hold_alt < alt < turn_hold_top:
                 holding, hold_since = True, t_sim; print(f'[run] corner: deck turning {math.degrees(turn_rate):.0f} deg/s, holding at {alt:.2f} m', flush=True)
             alt_cmd, want_closed = desc.step(t_sim, alt, True, holding)      # simulation time: 15 s of track is 15 s
             closed = want_closed and e is not None

@@ -82,7 +82,8 @@ One straight of 4.2 m, 21 s, then it stops by itself (`--line 4.2`). The descent
 once the hover has settled: 12 s after the hand-over at the earliest, and then only when the
 offset has stayed under 15 cm for 2 s (`SETTLE`); unsettled for 40 s it hands back instead
 of descending. A corner during the descent (`TURN_HOLD=5`: the deck's heading turning faster
-than 5 deg/s) holds the height above 0.6 m with the loop closed and resumes on the straight;
+than 5 deg/s) holds the height between 0.6 and 1.2 m with the loop closed and resumes on the
+straight; higher up the frame is wide enough to descend through a corner;
 a deck that keeps turning is committed to after 20 s. The landing must fit in a straight: a
 turning deck turns the autopilot's frame and its heading snaps in every fillet (log,
 3 November), which is where the deck was lost on 3 November. On the 5 x 5 m floor that is a

@@ -171,7 +171,7 @@ The landing itself is one command on the Pi:
 | `YAW_HOLD` [0] | 1: keep the hand-over heading instead of turning onto the deck's |
 | `FF` [1; 0 on the vehicle] | feedforward: `1` the marker estimate, `0` none, `fix` the fix stream's velocity, `gated` the estimate behind the `estimate.v_max` gate |
 | `TRACK_S` [`descent.track_s`] | seconds of hover before the descent |
-| `TURN_HOLD` [0], `TURN_HOLD_ALT` [0.6], `TURN_HOLD_MAX` [20] | the deck turning faster than `TURN_HOLD` deg/s (a corner is 10-15) pauses the descent above `TURN_HOLD_ALT` m, resumed once straight and settled, or after `TURN_HOLD_MAX` s regardless (a circle). Simulated corner in the descent: 81 mm without, 14 mm with |
+| `TURN_HOLD` [0], `TURN_HOLD_ALT` [0.6], `TURN_HOLD_TOP` [1.2], `TURN_HOLD_MAX` [20] | the deck turning faster than `TURN_HOLD` deg/s (a corner is 10-15) pauses the descent between `TURN_HOLD_ALT` and `TURN_HOLD_TOP` m (higher, the frame is wide enough to descend through a corner), resumed once straight and settled, or after `TURN_HOLD_MAX` s regardless (a circle). Simulated corner in the descent: 81 mm without, 14 mm with |
 | `SETTLE` [0], `SETTLE_S` [2], `TRACK_MAX` [40] | vehicle: after `TRACK_S`, descend only once the offset has stayed under `SETTLE` m for `SETTLE_S` s; unsettled `TRACK_MAX` s after hand-over, hand back. 0: the timer alone, as every simulation campaign |
 | `CUTOFF` [`descent.cutoff_alt`; 0 on the vehicle] | height below which the horizontal loop opens; 0 keeps it closed to the last decode |
 | `MAX_V` [`control.max_v`] | horizontal command clamp, m/s; 0.5 in the lab |
