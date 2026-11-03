@@ -398,3 +398,13 @@ straight, last decode within 12 cm) and the rest handed back. Two causes, both i
   below a last decode of 0.35 m. The rule stays: the decoding should last to the deck, as it
   does when the vehicle is centred (c1, c3, c14), and the offset is the thing to fix.
 
+## 2026-11-03: edge-weighted fusion, simulated, no gain
+
+Against the 16 cm (p90) step at the 150 -> 50 mm hand-over in the lab, `FUSE_EDGE=1` weights a
+marker down to nothing within half a side of the frame edge. Twelve simulated PID landings on
+the straight carrier at 20 detections/s with random starts, with and without: 11/12 landed
+without it, 9/12 with it; the offset step at a change of the marker in use was 4.3 cm median
+without and 6.1 cm with (p90 20 cm both). No gain, so it stays off and does not fly. The step
+in the lab is to be reduced by geometry first: the deck's markers clustered closer to the
+aim point so the hand-over happens with the small marker large (deck rebuilt 3 November).
+
