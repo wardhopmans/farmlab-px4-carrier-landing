@@ -47,9 +47,12 @@ comes in step 5.
     lk() { python3 -c "import socket,sys; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); s.sendto(' '.join(sys.argv[1:]).encode(),('172.20.10.11',4210)); print(s.recv(256).decode())" "$@"; }
     lk ?                                          # prints: A <mm>  B <mm>  idle   (a timeout: see "Talking to the bars")
     lk open                                       # only if the bars are not at 0.0 mm
-    python3 -m ugv.lock_node --udp 172.20.10.11:4210 --auto
+    python3 -m ugv.lock_node --udp 172.20.10.11:4210 --auto        # or --port /dev/ttyUSB0 with the ESP32 on the Pi's USB
 
-The node stays running: it opens the bars when the vehicle arms and closes them on touchdown.
+The node stays running: it opens the bars when the vehicle arms and closes them on touchdown,
+but only if the landing's last offset was within 12 cm (`--close-within`); a landing beside the
+bars leaves them open and prints why, and `lk close` is then yours. With a weak hotspot the
+ESP32 on the Pi's USB cable (`--port`) is the steadier link.
 
 ### 3. Terminal C, the Pi, the flight
 

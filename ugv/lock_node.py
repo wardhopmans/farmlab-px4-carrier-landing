@@ -2,13 +2,15 @@
 """The carrier's lock bars on ROS 2: a bridge to the ESP32 that runs the steppers, over USB serial
 or over WiFi (UDP, the address the firmware prints at boot).
 
-    python3 -m ugv.lock_node [--port /dev/ttyUSB0 | --udp 172.20.10.5:4210] [--auto]
+    python3 -m ugv.lock_node [--port /dev/ttyUSB0 | --udp 172.20.10.5:4210] [--auto] [--close-within 0.12]
 
 Services (std_srvs/Trigger): /carrier/lock/home, /carrier/lock/close, /carrier/lock/open.
 Topic /carrier/lock/state (String): the firmware's answer to `?`, twice a second.
 --auto: close when the landing's phase (/landing/phase) changes to touchdown, the drone's own
 declaration of contact, and open when it changes to takeoff, the drone armed while still held; a deck
-contact switch is to become the second condition for closing. The word is always sent on the change:
+contact switch is to become the second condition for closing. The bars close only if the landing's last
+offset to the aim point (/landing/error) was within --close-within metres: a landing beside the bars
+does not get them (4 Nov 2026). The word is always sent on the change:
 a move to where the bars already are is a no-op, so a stale position count can never suppress it. With several vehicles the topics carry
 namespaces and the first claimant owns the lock until it opens.
 """
@@ -16,6 +18,7 @@ import argparse, socket, sys, threading, time
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import String
+from geometry_msgs.msg import Vector3Stamped
 from std_srvs.srv import Trigger
 import serial
 
@@ -49,9 +52,10 @@ class Udp:
 
 
 class Lock(Node):
-    def __init__(self, link, auto):
+    def __init__(self, link, auto, close_within=0.12):
         super().__init__('carrier_lock')
-        self.link, self.lock = link, threading.Lock()
+        self.link, self.lock, self.close_within, self.err = link, threading.Lock(), close_within, None
+        self.create_subscription(Vector3Stamped, '/landing/error', lambda m: setattr(self, 'err', (m.vector.x ** 2 + m.vector.y ** 2) ** 0.5), 10)
         self.state = self.create_publisher(String, '/carrier/lock/state', 10)
         for name in ('home', 'close', 'open'):
             self.create_service(Trigger, f'/carrier/lock/{name}', lambda rq, rs, n=name: self.serve(n, rs))
@@ -79,6 +83,9 @@ class Lock(Node):
         if not self.auto:
             return
         word = {'touchdown': 'close', 'done': 'close', 'takeoff': 'open'}.get(m.data)
+        if word == 'close' and (self.err is None or self.err > self.close_within):
+            self.get_logger().warning(f'{m.data} with the last offset {"unknown" if self.err is None else f"{self.err:.2f} m"}, beyond {self.close_within:.2f} m: bars stay open')
+            return
         if word:                                                   # always sent: the move is a no-op when the bars are there already
             self.get_logger().info(f'{m.data} reported: {word} -> {self.send(word)}')
 
@@ -93,8 +100,9 @@ class Lock(Node):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--port', default='/dev/ttyUSB0'); ap.add_argument('--udp'); ap.add_argument('--auto', action='store_true')
+    ap.add_argument('--close-within', type=float, default=0.12, help='m: close on touchdown only if the last offset was within this')
     a = ap.parse_args(sys.argv[1:])
-    rclpy.init(); node = Lock(Udp(a.udp) if a.udp else Serial(a.port), a.auto)
+    rclpy.init(); node = Lock(Udp(a.udp) if a.udp else Serial(a.port), a.auto, a.close_within)
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
