@@ -76,6 +76,10 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     settle_s = float(os.environ.get('SETTLE_S', '2'))      # for this long (0 = the timer alone, as every simulation campaign)
     track_max = float(os.environ.get('TRACK_MAX', '40'))   # s: unsettled this long after hand-over, hand back rather than descend
     settled_since = None
+    turn_hold = math.radians(float(os.environ.get('TURN_HOLD', '0')))   # deg/s: the deck turning faster than this pauses the
+    turn_hold_alt = float(os.environ.get('TURN_HOLD_ALT', '0.6'))        # descent above this height, until straight and settled
+    turn_hold_max = float(os.environ.get('TURN_HOLD_MAX', '20'))          # s: a deck that never stops turning (a circle) is committed to after this
+    psi_hist, holding, hold_since = [], False, None
     cutoff = float(os.environ.get('CUTOFF', 0.0 if HW else g('descent.cutoff_alt')))  # below it the loop is open; none on the vehicle (docs/decisions.md 2026-10-13)
     yaw_hold = os.environ.get('YAW_HOLD', '0') == '1'                   # HW: keep the heading of the hand-over instead of turning onto the deck's
     fuse_edge = os.environ.get('FUSE_EDGE', '0') == '1'   # a marker near the frame edge earns less weight (see the fusion)
@@ -201,6 +205,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             if sum(ws) <= 0:                                       # everything at the frame edge: plain weights rather than nothing
                 ws = [seen[i][2] ** 2 for i in seen]; cs = sum(w * math.cos(p) for w, p in zip(ws, pss)); ss = sum(w * math.sin(p) for w, p in zip(ws, pss))
             e = np.average(es, axis=0, weights=ws); psi = math.atan2(ss, cs)
+            psi_hist = [h for h in psi_hist + [(t_sim, psi)] if t_sim - h[0] <= 1.0]   # the deck's heading over the last second
             last_ed = e[2]
             if new_det and px4.vel is not None and px4.xy_valid is not False:   # a dead-reckoned velocity is not data
                 od = est.update(last_vis_t, e[:2], px4.vel, psi, 0)              # one fused source: no restart on a switch
@@ -255,22 +260,33 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 if px4.offboard_active and px4.armed:          # Offboard left over from the last landing, disarmed on the deck, is not a hand-over
                     desc = control.Descent(alt, float('inf') if mission == 'hover' else track_s, g('descent.rate'), cutoff)
                     fb.reset(); phase, t_phase = 'track', time.time(); yaw_fix = geometry.yaw_of(q) if yaw_hold else None
+                    holding, settled_since = False, None
                     print(f'[run] OFFBOARD at {alt:.2f} m: {"holding over the aim point" if mission == "hover" else "tracking, then descending"}', flush=True)
             elif phase in ('track', 'descend'):
                 if not px4.offboard_active:
                     phase = 'manual'; fb.reset(); auto_armed = False; yaw_fix = None; print('[run] pilot took over', flush=True)
                 else:
-                    if settle > 0 and phase == 'track':
+                    # the deck's turn rate as the camera sees it: a corner is 10-15 deg/s, a straight a degree or two of noise
+                    turn_rate = ((psi_hist[-1][1] - psi_hist[0][1] + math.pi) % (2 * math.pi) - math.pi) / (psi_hist[-1][0] - psi_hist[0][0]) \
+                        if len(psi_hist) > 1 and psi_hist[-1][0] - psi_hist[0][0] > 0.5 else 0.0
+                    turning = turn_hold > 0 and abs(turn_rate) > turn_hold
+                    if settle > 0 and (phase == 'track' or holding):
                         # the vehicle's commitment: a timer alone descended onto an offset of a metre (c29, 3 Nov)
-                        quiet = e is not None and float(np.hypot(e[0], e[1])) < settle
+                        quiet = e is not None and float(np.hypot(e[0], e[1])) < settle and not turning
                         settled_since = (settled_since or t_sim) if quiet else None
                         is_settled = settled_since is not None and t_sim - settled_since >= settle_s
-                        if not is_settled and desc.t0 is not None and t_sim - desc.t0 > track_max and t - last_req > 2.0:
+                        if phase == 'track' and not is_settled and desc.t0 is not None and t_sim - desc.t0 > track_max and t - last_req > 2.0:
                             px4.hand_back(); last_req = t
                             print(f'[run] not settled within {settle:.2f} m for {settle_s:.0f} s in {track_max:.0f} s: handing back to the pilot', flush=True)
                     else:
-                        is_settled = True
-                    alt_cmd, want_closed = desc.step(t_sim, alt, is_settled)
+                        is_settled = not turning
+                    # a corner during the descent: hold the height while the deck turns, resume once straight and settled
+                    if phase == 'descend' and not holding and turning and alt > turn_hold_alt:
+                        holding, hold_since = True, t_sim; print(f'[run] corner: deck turning {math.degrees(turn_rate):.0f} deg/s, holding at {alt:.2f} m', flush=True)
+                    elif holding and (is_settled or t_sim - hold_since > turn_hold_max):
+                        print('[run] straight again: resuming the descent' if is_settled else f'[run] still turning after {turn_hold_max:.0f} s: descending anyway', flush=True)
+                        holding = False; settled_since = None
+                    alt_cmd, want_closed = desc.step(t_sim, alt, is_settled, holding)
                     closed = want_closed and e is not None
                     if phase == 'track' and e is None and est.age(t_sim) > 3.0 and t - last_req > 2.0:
                         px4.hand_back(); last_req = t      # Offboard without markers is nobody's: back to the pilot
@@ -446,7 +462,20 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
 
         elif phase in ('track', 'descend'):
             HW or gz.drive(v_fwd, w_at(t_sim))
-            alt_cmd, want_closed = desc.step(t_sim, alt)      # simulation time: 15 s of track is 15 s
+            # the corner hold, as on the vehicle (TURN_HOLD), so the simulation can show it with FILLET
+            turn_rate = ((psi_hist[-1][1] - psi_hist[0][1] + math.pi) % (2 * math.pi) - math.pi) / (psi_hist[-1][0] - psi_hist[0][0]) \
+                if len(psi_hist) > 1 and psi_hist[-1][0] - psi_hist[0][0] > 0.5 else 0.0
+            turning = turn_hold > 0 and abs(turn_rate) > turn_hold
+            if holding:
+                quiet = e is not None and float(np.hypot(e[0], e[1])) < (settle or 0.15) and not turning
+                settled_since = (settled_since or t_sim) if quiet else None
+                if settled_since is not None and t_sim - settled_since >= settle_s:
+                    holding = False; settled_since = None; print('[run] straight again: resuming the descent', flush=True)
+                elif t_sim - hold_since > turn_hold_max:
+                    holding = False; print(f'[run] still turning after {turn_hold_max:.0f} s: descending anyway', flush=True)
+            elif phase == 'descend' and turning and alt > turn_hold_alt:
+                holding, hold_since = True, t_sim; print(f'[run] corner: deck turning {math.degrees(turn_rate):.0f} deg/s, holding at {alt:.2f} m', flush=True)
+            alt_cmd, want_closed = desc.step(t_sim, alt, True, holding)      # simulation time: 15 s of track is 15 s
             closed = want_closed and e is not None
             if closed:
                 u = control.law(e[:2], vc, k, ac, tau_ff, max_v, fb, last_vis_t, dts, allow_i=(aim_id in last_vis or not i_on_aim)); u_last = u.copy()
