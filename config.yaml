@@ -67,8 +67,8 @@ markers:                # DICT_4X4_50; positions in the ROVER frame (x forward, 
   - {id: 3, size: 0.300, x: 0.570, y: -0.085}             # acquisition; 300 mm so its sheet clears the others
 markers_avular_new:     # the new Avular orientation (2026-10-29), MARKERS=markers_avular_new: three markers, the big one 270 mm
   - {id: 7, size: 0.050, x: 0.000, y: 0.000, aim: true}   # (360 mm sheet). Positions read off the top-view photo, +-1 cm; all tops
-  - {id: 5, size: 0.150, x: 0.167, y: 0.191, dz: -0.06}   # point forward = away from the bars. dz is a marker's face height
-  - {id: 3, size: 0.270, x: 0.238, y: -0.107, dz: -0.05}  # relative to the aim marker's, metres, negative = lower; each marker's
+  - {id: 5, size: 0.150, x: 0.169, y: 0.195, dz: -0.05, rot: 1.5}   # point forward = away from the bars. dz is a marker's face height
+  - {id: 3, size: 0.270, x: 0.245, y: -0.105, dz: -0.03, rot: 3.3}  # relative to the aim marker's, metres, negative = lower; each marker's
                         # depth is referred to the deck through it. x, y, dz: the camera's own layout measurement (observe mode
                         # on a support at 1 m, docs/lab.md) of 2026-11-03 evening, after the cluster was moved closer to the
                         # aim marker (small marker on the front dowel, placed by the seated check, 1-2 cm): the 150 mm marker
