@@ -70,6 +70,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     track_s = float(os.environ.get('TRACK_S', g('descent.track_s')))   # hold before the descent, s
     cutoff = float(os.environ.get('CUTOFF', 0.0 if HW else g('descent.cutoff_alt')))  # below it the loop is open; none on the vehicle (docs/decisions.md 2026-10-13)
     yaw_hold = os.environ.get('YAW_HOLD', '0') == '1'                   # HW: keep the heading of the hand-over instead of turning onto the deck's
+    fuse_edge = os.environ.get('FUSE_EDGE', '0') == '1'   # a marker near the frame edge earns less weight (see the fusion)
+    half_w, half_h = g('camera.width') / 2.0, g('camera.height') / 2.0
     ff = os.environ.get('FF', '0' if HW else '1')   # feedforward: 1 the marker estimate, 0 none (the vehicle's default indoors, where the
     # autopilot's frame rides on the markers and the estimate can only add its lag), fix the beacon fix's velocity, gated
     seen_since, auto_armed, last_req, yaw_fix = None, True, -1e9, None    # the rule arms itself once the markers have been away
@@ -168,13 +170,23 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             # are fused by pixel size squared, so a big marker outweighs a small one near its decode
             # floor, and a marker entering or leaving the frame moves the estimate gradually, never in a step
             used = max(seen, key=lambda i: seen[i][2])                      # the best-decoded one, for the log
-            ws, es, cs, ss = [], [], 0.0, 0.0
+            ws, es, pss, cs, ss = [], [], [], 0.0, 0.0
             for i, (u_px, v_px, s_px, up_u, up_v) in seen.items():
                 mk = markers[i]
                 ps = geometry.marker_heading_ned(u_px, v_px, up_u, up_v, q, fx) - math.radians(mk.get('rot', 0))   # the deck's heading, from this marker
+                pss.append(ps)
                 lv = geometry.carrier_to_ned(mk['x'] - aim[0], mk['y'] - aim[1], ps)
                 es.append(geometry.marker_offset_ned(u_px, v_px, s_px, q, fx, mk['size'], cam_xyz) - np.array([lv[0], lv[1], -mk.get('dz', 0.0)]))   # dz: this marker's face above the aim marker's
-                ws.append(s_px ** 2); cs += ws[-1] * math.cos(ps); ss += ws[-1] * math.sin(ps)
+                w_ = s_px ** 2
+                if fuse_edge:
+                    # FUSE_EDGE=1: a marker entering or leaving the frame is decoded worst in its first and last frames,
+                    # yet a big one takes most of the weight at once; weight it down to nothing within half a side of the
+                    # border and fully from one and a half sides in. Lab, 3 Nov: the 150 -> 50 mm hand-over stepped 16 cm (p90)
+                    edge = min(half_w - abs(u_px), half_h - abs(v_px))
+                    w_ *= min(1.0, max(0.0, (edge - 0.5 * s_px) / s_px))
+                ws.append(w_); cs += ws[-1] * math.cos(ps); ss += ws[-1] * math.sin(ps)
+            if sum(ws) <= 0:                                       # everything at the frame edge: plain weights rather than nothing
+                ws = [seen[i][2] ** 2 for i in seen]; cs = sum(w * math.cos(p) for w, p in zip(ws, pss)); ss = sum(w * math.sin(p) for w, p in zip(ws, pss))
             e = np.average(es, axis=0, weights=ws); psi = math.atan2(ss, cs)
             last_ed = e[2]
             if new_det and px4.vel is not None and px4.xy_valid is not False:   # a dead-reckoned velocity is not data

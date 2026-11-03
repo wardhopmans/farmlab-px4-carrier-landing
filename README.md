@@ -184,6 +184,7 @@ The landing itself is one command on the Pi:
 | `I_ON_AIM` [`control.i_on_aim_only`] | 1: integrate only while the aim marker is in view |
 | `PX4_URL=none`, `BENCH_ALT` [1.0] | no autopilot: a level vehicle at that height, nothing armed, nothing sent. Camera checks on the bench with props off and no battery |
 | `DETECT_HALF` [0] | 1: search a half-size frame and refine the corners at full size; about three times cheaper, a marker needs ~36 px instead of ~18 to be found. The Pi 4's way to reach 20 detections/s; off where the computer can search the full frame |
+| `FUSE_EDGE` [0] | 1: a marker within half a side of the frame edge gets no weight in the fusion, full weight from one and a half sides in; against the step at a marker hand-over (lab, 3 Nov) |
 | `DETECT_HZ` [0] | simulation: look at only this many camera frames a second, to fly another stack's detection rate (0 = every frame) |
 | `START_Y` [0] | simulation: the vehicle's initial cross-track offset, m; `RANDOM_START=1` in a campaign draws it from ±0.40 m |
 | `BLANK_BELOW` [0] | test only: drop every detection below this altitude in the descent (the loss rule's test) |
