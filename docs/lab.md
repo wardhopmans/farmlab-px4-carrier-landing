@@ -84,7 +84,11 @@ The run's files are `results/land/c<N>.csv`, `.mjpeg`, `.log`.
 
 ### 8. End of the day, on the laptop
 
-    scp -r x500-pi@172.20.10.10:farmlab-px4-carrier-landing/results/land ./lab_$(date +%F)
+The logs are small, the recordings are hundreds of megabytes a flight; copy the logs for every
+run and a recording only by name, for the runs worth keeping:
+
+    scp "x500-pi@172.20.10.10:farmlab-px4-carrier-landing/results/land/*.csv" "x500-pi@172.20.10.10:farmlab-px4-carrier-landing/results/land/*.log" ./lab_2026-11-03/
+    scp x500-pi@172.20.10.10:farmlab-px4-carrier-landing/results/land/c3.mjpeg ./lab_2026-11-03/
 
 If a step refuses: `transition not allowed` from the drive node means `X` was not pressed;
 `no MAVLink heartbeat` means the vehicle's USB is not up; `lk` timing out means the ESP32 booted
