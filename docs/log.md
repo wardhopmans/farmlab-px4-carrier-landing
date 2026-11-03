@@ -368,3 +368,12 @@ camera sees 0.75 m ahead, and without feedforward the loop lags a 0.2 m/s deck b
 itself: count N up on every start of the script; c4's attempts overwrote each other and
 only the last survives.
 
+## 2026-11-03: the lock drive on its own pack
+
+The lock bars ran their stroke from the carrier's 4S pack (Tattu 3700 mAh through a slow
+1.6 A fuse) in place of the bench's 24 V adapter, at the set 12 mm/s, both bars complete;
+the controller on its power bank, both on the hotspot. The platform is now free of mains.
+Wiring as built is `hardware/electronics/breadboard_wiring.svg`. Deck layout re-measured
+by the camera after the final print (`config.yaml`, observe mode's layout line); seated on
+the deck the chain reads the aim point 2 cm forward, 0 sideways.
+
