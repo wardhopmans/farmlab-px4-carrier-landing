@@ -46,7 +46,7 @@ The node stays running: it opens the bars when the vehicle arms and closes them 
 
     ssh x500-pi@172.20.10.10
     cd ~/farmlab-px4-carrier-landing
-    TRACK_S=5 tools/fly.sh                        # prints: [fly] run c<N>, then one line a second
+    SETTLE=0.15 TRACK_S=12 tools/fly.sh           # prints: [fly] run c<N>, then one line a second
 
 Only after a change to the deck, run the layout and seated checks first ("Bench check" below).
 
@@ -64,9 +64,12 @@ Hands off the sticks from here; the Offboard switch takes the vehicle back at an
 
 ### 5. Terminal A, start the carrier, on that line
 
-    python3 ~/ws/drive_node.py --line 4 --speed 0.2
+    python3 ~/ws/drive_node.py --line 4.2 --speed 0.2
 
-One straight of 4 m, 20 s, then it stops by itself. The landing must fit in a straight: a
+One straight of 4.2 m, 21 s, then it stops by itself (`--line 4.2`). The descent begins only
+once the hover has settled: 12 s after the hand-over at the earliest, and then only when the
+offset has stayed under 15 cm for 2 s (`SETTLE`); unsettled for 40 s it hands back instead
+of descending. The landing must fit in a straight: a
 turning deck turns the autopilot's frame and its heading snaps in every fillet (log,
 3 November), which is where the deck was lost on 3 November. On the 5 x 5 m floor that is a
 line, not the square; with `TRACK_S=5` the descent starts 5 s after the hand-over and the

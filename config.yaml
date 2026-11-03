@@ -13,7 +13,8 @@ control:
   tau_d: 0.2            # CHOSEN    s; first-order filter on the derivative
   i_max: 0.5            # CHOSEN    m/s the integral term may contribute
   i_band: 0.5           # CHOSEN    m; the integrator runs only inside this error (anti-windup)
-  yaw_rate_dps: 90      # CHOSEN    deg/s; the turn onto the carrier's heading, within what the camera decodes
+  yaw_rate_dps: 30      # CHOSEN    deg/s; the turn onto the carrier's heading. 90 through every campaign to 3 Nov 2026; 30 since,
+                        #           the vehicle's turn at hand-over was too brisk on a moving deck (docs/log.md)
   # Integrate only while tracking the AIM marker, which has no lever arm. A heading
   # error on the cooperative channel rotates the outer markers' lever arms, and an
   # integrator that runs on them memorises a setpoint ~0.27 m * sin(bias) off the

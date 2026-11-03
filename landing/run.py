@@ -68,6 +68,10 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     auto_s = float(os.environ.get('AUTO_OFFBOARD', '0')) and 2.0   # AUTO_OFFBOARD=1: request Offboard after 2 s of markers
     gate = float(os.environ.get('GATE', '0.35'))           # the hand-over accepts a hover within this fraction of the height off centre
     track_s = float(os.environ.get('TRACK_S', g('descent.track_s')))   # hold before the descent, s
+    settle = float(os.environ.get('SETTLE', '0'))          # m: after TRACK_S, descend only once the offset has stayed under this
+    settle_s = float(os.environ.get('SETTLE_S', '2'))      # for this long (0 = the timer alone, as every simulation campaign)
+    track_max = float(os.environ.get('TRACK_MAX', '40'))   # s: unsettled this long after hand-over, hand back rather than descend
+    settled_since = None
     cutoff = float(os.environ.get('CUTOFF', 0.0 if HW else g('descent.cutoff_alt')))  # below it the loop is open; none on the vehicle (docs/decisions.md 2026-10-13)
     yaw_hold = os.environ.get('YAW_HOLD', '0') == '1'                   # HW: keep the heading of the hand-over instead of turning onto the deck's
     fuse_edge = os.environ.get('FUSE_EDGE', '0') == '1'   # a marker near the frame edge earns less weight (see the fusion)
@@ -244,7 +248,17 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 if not px4.offboard_active:
                     phase = 'manual'; fb.reset(); auto_armed = False; yaw_fix = None; print('[run] pilot took over', flush=True)
                 else:
-                    alt_cmd, want_closed = desc.step(t_sim, alt)
+                    if settle > 0 and phase == 'track':
+                        # the vehicle's commitment: a timer alone descended onto an offset of a metre (c29, 3 Nov)
+                        quiet = e is not None and float(np.hypot(e[0], e[1])) < settle
+                        settled_since = (settled_since or t_sim) if quiet else None
+                        is_settled = settled_since is not None and t_sim - settled_since >= settle_s
+                        if not is_settled and desc.t0 is not None and t_sim - desc.t0 > track_max and t - last_req > 2.0:
+                            px4.hand_back(); last_req = t
+                            print(f'[run] not settled within {settle:.2f} m for {settle_s:.0f} s in {track_max:.0f} s: handing back to the pilot', flush=True)
+                    else:
+                        is_settled = True
+                    alt_cmd, want_closed = desc.step(t_sim, alt, is_settled)
                     closed = want_closed and e is not None
                     if phase == 'track' and e is None and est.age(t_sim) > 3.0 and t - last_req > 2.0:
                         px4.hand_back(); last_req = t      # Offboard without markers is nobody's: back to the pilot

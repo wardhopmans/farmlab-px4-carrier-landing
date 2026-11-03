@@ -35,14 +35,16 @@ class Descent:
     """
     def __init__(self, hover_alt, track_s, rate, cutoff_alt):
         self.hover_alt, self.track_s, self.rate, self.cutoff = hover_alt, track_s, rate, cutoff_alt
-        self.t0 = None
+        self.t0 = None; self.descending = False
 
-    def step(self, t, alt):
-        """-> (commanded altitude or None for 'descend at rate', loop_closed)."""
+    def step(self, t, alt, settled=True):
+        """-> (commanded altitude or None for 'descend at rate', loop_closed). `settled`: the hover is
+        quiet enough to commit; once the descent has begun it is not re-asked."""
         if self.t0 is None:
             self.t0 = t
-        if t - self.t0 < self.track_s:
+        if not self.descending and (t - self.t0 < self.track_s or not settled):
             return self.hover_alt, True
+        self.descending = True
         return None, alt > self.cutoff
 
 
