@@ -310,7 +310,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                         # along the deck's heading and to its left, and its face height; averaged over the run,
                         # these are the x, y, dz the config wants. Redo after any rebuild of the deck.
                         pa = geometry.marker_offset_ned(*last_vis[aim_id][:3], q, fx, markers[aim_id]['size'], cam_xyz)
-                        ha = geometry.marker_heading_ned(*last_vis[aim_id], q, fx)
+                        ua, va, _, upa_u, upa_v = last_vis[aim_id]
+                        ha = geometry.marker_heading_ned(ua, va, upa_u, upa_v, q, fx)
                         c_, s__ = math.cos(psi), math.sin(psi)
                         for i, (u_, v_, s_, uu, vv) in last_vis.items():
                             if i == aim_id:
