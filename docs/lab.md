@@ -125,8 +125,10 @@ landing is the same without terminal A.
   three-marker layout with the 270 mm sheet (`markers_avular` is the earlier two-marker one); `dz` on a marker is its face height relative to the aim marker's (metres, negative = lower); `rot` on a marker
   says how far its top edge is turned from forward.
 - `tools/selftest.py` on the Pi after a `git pull`.
-- The pilot's switches: Offboard on switch 5, the mode switch on channel 7 (Manual, Altitude,
-  Position), kill on 9, arm on 10. Taking the vehicle back from Offboard: switch 5 up and down
+- The pilot's switches (RadioLink AT9S Pro): Offboard on switch 5, the mode switch on channel 7
+  (Manual, Altitude, Position), kill on 9, arm on 10. The switch behind a channel is set in the
+  transmitter's BASIC MENU, AUX-CH; the kill moved to another physical switch on 3 November
+  after the original broke. After any change: props off, arm, flip, the motors must stop. Taking the vehicle back from Offboard: switch 5 up and down
   again (the switch is edge-triggered and already "off" after an automatic hand-over), or the
   mode switch to Altitude or Position.
 
