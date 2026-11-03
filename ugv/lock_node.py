@@ -56,7 +56,9 @@ class Lock(Node):
         for name in ('home', 'close', 'open'):
             self.create_service(Trigger, f'/carrier/lock/{name}', lambda rq, rs, n=name: self.serve(n, rs))
         self.auto, self.closed, self.phase = auto, False, None
-        self.create_subscription(String, '/landing/phase', self.on_phase, 10)
+        from rclpy.qos import QoSProfile, DurabilityPolicy
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)   # matches the script's latched phase
+        self.create_subscription(String, '/landing/phase', self.on_phase, latched)
         self.create_timer(0.5, self.poll)
         self.poll(); self.get_logger().info(f'lock bars: {self.send("?")}, {"closed" if self.closed else "open"}, auto {"on" if auto else "off"}')
 
@@ -70,9 +72,12 @@ class Lock(Node):
         return rs
 
     def on_phase(self, m):
-        if not self.auto or m.data == self.phase:                 # only a change of phase counts
+        if m.data == self.phase:                                   # only a change of phase counts
             return
         self.phase = m.data
+        self.get_logger().info(f'landing phase: {m.data}')
+        if not self.auto:
+            return
         word = {'touchdown': 'close', 'done': 'close', 'takeoff': 'open'}.get(m.data)
         if word:                                                   # always sent: the move is a no-op when the bars are there already
             self.get_logger().info(f'{m.data} reported: {word} -> {self.send(word)}')

@@ -61,7 +61,9 @@ def main():
         return
     import rclpy
     from geometry_msgs.msg import Twist
-    rclpy.init(); node = rclpy.create_node('carrier_drive'); pub = node.create_publisher(Twist, a.topic, 10)
+    from rclpy.signals import SignalHandlerOptions
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)   # Ctrl-C stays a KeyboardInterrupt: the stop below must still publish
+    node = rclpy.create_node('carrier_drive'); pub = node.create_publisher(Twist, a.topic, 10)
     sign = -1.0 if a.clockwise else 1.0
     release = None
     if not a.no_mode:

@@ -51,7 +51,9 @@ class StatePub:
     """What the landing believes, for anyone listening: phase, the estimated carrier motion, the error."""
     def __init__(self):
         self.node = _node('landing_state')
-        self.p_phase = self.node.create_publisher(String, '/landing/phase', 10)
+        from rclpy.qos import QoSProfile, DurabilityPolicy
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)   # a late listener still gets the last phase
+        self.p_phase = self.node.create_publisher(String, '/landing/phase', latched)
         self.p_est = self.node.create_publisher(TwistStamped, '/landing/carrier_estimate', 10)
         self.p_err = self.node.create_publisher(Vector3Stamped, '/landing/error', 10)
 
