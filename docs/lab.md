@@ -46,7 +46,7 @@ The node stays running: it opens the bars when the vehicle arms and closes them 
 
     ssh x500-pi@172.20.10.10
     cd ~/farmlab-px4-carrier-landing
-    TRACK_S=20 tools/fly.sh                       # prints: [fly] run c<N>, then one line a second
+    TRACK_S=5 tools/fly.sh                        # prints: [fly] run c<N>, then one line a second
 
 Only after a change to the deck, run the layout and seated checks first ("Bench check" below).
 
@@ -64,11 +64,15 @@ Hands off the sticks from here; the Offboard switch takes the vehicle back at an
 
 ### 5. Terminal A, start the carrier, on that line
 
-    python3 ~/ws/drive_node.py --side 3 --radius 1 --speed 0.2 --laps 0
+    python3 ~/ws/drive_node.py --line 4 --speed 0.2
 
-It prints `control mode USER`, then each segment as it drives it. The vehicle follows; 20 s
-after the hand-over terminal C prints `descending at 0.25 m/s`, then `on the deck ...
-disarming` and `TOUCHDOWN`, and the bars close.
+One straight of 4 m, 20 s, then it stops by itself. The landing must fit in a straight: a
+turning deck turns the autopilot's frame and its heading snaps in every fillet (log,
+3 November), which is where the deck was lost on 3 November. On the 5 x 5 m floor that is a
+line, not the square; with `TRACK_S=5` the descent starts 5 s after the hand-over and the
+vehicle is down with the deck still moving. It prints `control mode USER`, then the segment.
+Terminal C prints `descending at 0.25 m/s`, then `on the deck ... disarming` and `TOUCHDOWN`,
+and the bars close. Park the carrier with 4 m of floor ahead of it before step 4.
 
 ### 6. Stop, in this order
 
@@ -79,7 +83,8 @@ disarming` and `TOUCHDOWN`, and the bars close.
 ### 7. Write down, every time
 
 Per start: the hand-over height and the outcome (landed / handed back / pilot took over).
-Per landing: the skids' position relative to the 50 mm marker, forward and sideways, cm.
+The skid position is the camera's last offset in the CSV: seated, the chain reads the aim
+point within 2 cm (bench check), so no ruler is needed and the bars may close at once.
 The run's files are `results/land/c<N>.csv`, `.mjpeg`, `.log`.
 
 ### 8. The logs leave the Pi by themselves

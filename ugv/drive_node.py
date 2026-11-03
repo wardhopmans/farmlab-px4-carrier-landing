@@ -8,6 +8,11 @@ a zero command on any exit, so Ctrl-C always stops the robot.
 
     python3 -m ugv.drive_node --dry-run                      # print the schedule, no ROS
     python3 -m ugv.drive_node --side 4 --radius 1 --speed 0.3 --laps 2
+    python3 -m ugv.drive_node --line 4 --speed 0.2                # one straight of 4 m, then stop
+
+Indoors with the markers as the autopilot's frame, a turning deck is a turning frame: the
+autopilot's heading falls behind in a fillet and snaps (docs/log.md, 3 November), so the
+landing has to fit in one straight; --line is that straight on a small floor.
 
 Written for Avular's Origin One (docs/lab.md), from inside the robot's `user` container:
 the robot takes geometry_msgs/Twist on /robot/cmd_vel_user once its control mode is USER,
@@ -24,7 +29,9 @@ it at or below the 0.3 rad/s the simulation campaigns covered.
 import argparse, csv, math, signal, time
 
 
-def schedule(side, radius, speed):
+def schedule(side, radius, speed, line=0.0):
+    if line > 0:                                                    # one straight of `line` metres, then stop
+        return [('straight', line / speed, speed, 0.0)]
     straight = side - 2 * radius
     if straight <= 0:
         raise SystemExit(f'side {side} m leaves no straight at radius {radius} m')
@@ -39,13 +46,17 @@ def main():
     ap.add_argument('--odom', help='record /robot/odom to this CSV while driving')
     ap.add_argument('--radius', type=float, default=1.0); ap.add_argument('--speed', type=float, default=0.3)
     ap.add_argument('--laps', type=int, default=0, help='0 = until stopped')
+    ap.add_argument('--line', type=float, default=0.0, help='drive this many metres straight and stop, instead of the square')
     ap.add_argument('--ramp', type=float, default=1.5, help='s to reach speed from rest')
     ap.add_argument('--clockwise', action='store_true'); ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
-    segs = schedule(a.side, a.radius, a.speed)
+    segs = schedule(a.side, a.radius, a.speed, a.line)
     lap = sum(s[1] for s in segs)
-    print(f'square {a.side} m, fillet radius {a.radius} m, {a.speed} m/s: lap {lap:.1f} s, '
-          f'straights {segs[0][1]:.1f} s ({a.side - 2*a.radius:.1f} m), fillets {segs[1][1]:.1f} s at {a.speed/a.radius:.2f} rad/s')
+    if a.line > 0:
+        a.laps = 1; print(f'straight line {a.line} m at {a.speed} m/s: {lap:.1f} s, then stop')
+    else:
+        print(f'square {a.side} m, fillet radius {a.radius} m, {a.speed} m/s: lap {lap:.1f} s, '
+              f'straights {segs[0][1]:.1f} s ({a.side - 2*a.radius:.1f} m), fillets {segs[1][1]:.1f} s at {a.speed/a.radius:.2f} rad/s')
     if a.dry_run:
         return
     import rclpy

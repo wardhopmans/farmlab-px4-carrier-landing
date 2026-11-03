@@ -377,3 +377,24 @@ Wiring as built is `hardware/electronics/breadboard_wiring.svg`. Deck layout re-
 by the camera after the final print (`config.yaml`, observe mode's layout line); seated on
 the deck the chain reads the aim point 2 cm forward, 0 sideways.
 
+## 2026-11-03: twenty-two starts on the moving carrier, and what the logs say
+
+The logs now reach the lab data repository by themselves (`tools/sync_data.sh`). Of the day's
+starts on the 3 m square at 0.2 m/s, two landed (c14, c15, both with the descent on a
+straight, last decode within 12 cm) and the rest handed back. Two causes, both in the CSVs:
+
+- The autopilot's own heading jumps 50 to 60 degrees in one frame about 8 s after each
+  hand-over and then every 12 to 14 s: once per fillet. Indoors its frame is the deck, through
+  the pose the Pi feeds it with the heading; in a fillet the deck turns 90 degrees in 8 s, the
+  autopilot's heading falls behind, rejects the feed and snaps to it. The yaw setpoint then
+  means a 56 degree turn and the offset rotates with it: the vehicle whips round at
+  80 degrees a second and lurches. c1 on the static deck has no jump; c7 has four, c20 five.
+  The visible "turn when moving from one tag to another" is this, not the markers. Until the
+  autopilot follows a turning frame, the landing must fit in a straight: `--line` in the drive
+  node, 4 m at 0.2 m/s on the 5 x 5 m floor, `TRACK_S=5`.
+- Six descents (c7, c8, c10, c11, c18, c20) lost the 50 mm marker between 0.36 and 0.54 m,
+  7 to 14 cm off centre, descended blind, sat at seated height (0.27 to 0.38 m) and were
+  handed back after 4 s with the motors running: the deck rule accepts "markers gone" only
+  below a last decode of 0.35 m. The rule stays: the decoding should last to the deck, as it
+  does when the vehicle is centred (c1, c3, c14), and the offset is the thing to fix.
+
