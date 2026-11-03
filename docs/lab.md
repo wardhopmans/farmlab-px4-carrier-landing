@@ -37,6 +37,17 @@ changes nothing), the deck's heading relative to the nose, and `markers agree on
 A few centimetres is right; 36 or 63 cm means a marker is turned on the board. `MISSION=observe`
 commands nothing, in the air too: it is the way to watch the pipeline on a pilot's flight.
 
+After any rebuild of the deck, measure the layout before flying: the same observe run, the
+vehicle level on a support about 1 m over the deck with all markers in view, 20 s. With the
+aim marker in view the line also prints `layout 5: x .. y .. dz .. (n=..)` per marker, the
+camera's own measurement of each marker's centre relative to the aim marker's along the deck
+and to its left, and its face height, averaged over the run. Those are the `x`, `y`, `dz` of
+the marker list in `config.yaml`; update them when they differ from the config by more than
+2 cm, then rerun and check the agreement line. The ruler is the cross-check, not the other
+way round: the loop flies the camera's geometry.
+
+    MARKERS=markers_avular_new HW=1 LINK=mavlink PX4_URL=none BENCH_ALT=1.0 MISSION=observe MAX_S=20 DETECT_HALF=1 python3 -m landing.run results/layout.csv
+
 ## A landing
 
 Terminal 1 on the Pi, only when the carrier's bars take part (the ESP32's address is on its serial

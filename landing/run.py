@@ -117,7 +117,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     phase, t0, t_phase = 'connect', time.time(), time.time()
     last_vis, last_vis_t, used = None, -1.0, -1
     contact = None; last_frame_t = -1.0
-    check_buf = []; acquired = None; closed_in = False; t_sim_prev = None; yaw_cmd = None
+    check_buf = []; acquired = None; closed_in = False; t_sim_prev = None; yaw_cmd = None; lay = {}
 
     def truth(name, at=None):
         if HW:
@@ -293,6 +293,19 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                         lv = geometry.carrier_to_ned(markers[i]['x'] - aim[0], markers[i]['y'] - aim[1], ps)
                         pts.append(geometry.marker_offset_ned(u_, v_, s_, q, fx, markers[i]['size'], cam_xyz)[:2] - lv)
                     agree = f'  markers agree on the aim within {max(np.linalg.norm(a - b) for a in pts for b in pts) * 100:.0f} cm'
+                    if aim_id in last_vis:
+                        # the layout as the camera measures it: each marker's centre relative to the aim marker's,
+                        # along the deck's heading and to its left, and its face height; averaged over the run,
+                        # these are the x, y, dz the config wants. Redo after any rebuild of the deck.
+                        pa = geometry.marker_offset_ned(*last_vis[aim_id][:3], q, fx, markers[aim_id]['size'], cam_xyz)
+                        c_, s__ = math.cos(psi), math.sin(psi)
+                        for i, (u_, v_, s_, uu, vv) in last_vis.items():
+                            if i == aim_id:
+                                continue
+                            d = geometry.marker_offset_ned(u_, v_, s_, q, fx, markers[i]['size'], cam_xyz) - pa
+                            lay.setdefault(i, []).append((d[0] * c_ + d[1] * s__, d[0] * s__ - d[1] * c_, -d[2]))
+                        agree += '  layout ' + '; '.join(f'{i}: x {np.mean([v[0] for v in L]):+.3f} y {np.mean([v[1] for v in L]):+.3f} dz {np.mean([v[2] for v in L]):+.3f} (n={len(L)})'
+                                                         for i, L in sorted(lay.items()))
                 if e is not None:
                     # the same offset in the vehicle's own frame, which the hands can check:
                     # move toward the nose -> fwd falls; move right -> right falls; tilt -> nothing
