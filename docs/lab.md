@@ -82,7 +82,20 @@ Per start: the hand-over height and the outcome (landed / handed back / pilot to
 Per landing: the skids' position relative to the 50 mm marker, forward and sideways, cm.
 The run's files are `results/land/c<N>.csv`, `.mjpeg`, `.log`.
 
-### 8. End of the day, on the laptop
+### 8. The logs leave the Pi by themselves
+
+With a private data repository cloned at `~/lab-data` on the Pi, `fly.sh` copies every run's
+`.csv` and `.log` into `<repo>/<date>/` and pushes after each run; a failed push is kept for
+the next one and never affects a flight. Set up once:
+
+    ssh-keygen -t ed25519 -f ~/.ssh/labdata -N ""          # on the Pi; add ~/.ssh/labdata.pub as a deploy key
+    printf 'Host github-labdata\n  HostName github.com\n  IdentityFile ~/.ssh/labdata\n' >> ~/.ssh/config
+    git clone git@github-labdata:<account>/farmlab-lab-data.git ~/lab-data
+    git -C ~/lab-data config user.email pi@farmlab && git -C ~/lab-data config user.name "x500 Pi"
+
+(with write access on the deploy key). Anyone with the repository then has every flight's log.
+
+### 9. End of the day, on the laptop, without the data repository
 
 The logs are small, the recordings are hundreds of megabytes a flight; copy the logs for every
 run and a recording only by name, for the runs worth keeping:

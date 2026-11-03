@@ -14,3 +14,4 @@ export MARKERS=${MARKERS:-markers_avular_new} DETECT_HALF=${DETECT_HALF:-1} STAT
 export HW=1 LINK=mavlink PX4_URL=${PX4_URL:-/dev/ttyACM0} MISSION=${MISSION:-land} EV=${EV:-1} AUTO_OFFBOARD=${AUTO_OFFBOARD:-1}
 export MAX_V=${MAX_V:-0.5} MAX_S=${MAX_S:-900} REC=${REC-results/land/$P$N.mjpeg}
 python3 -m landing.run "results/land/$P$N.csv" 0 - "${LAW:-pid}" 2>&1 | tee "results/land/$P$N.log"
+tools/sync_data.sh &    # the logs to the lab data repository, if one is set up (docs/lab.md); never blocks
