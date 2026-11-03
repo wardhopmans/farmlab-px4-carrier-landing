@@ -408,3 +408,18 @@ without and 6.1 cm with (p90 20 cm both). No gain, so it stays off and does not 
 in the lab is to be reduced by geometry first: the deck's markers clustered closer to the
 aim point so the hand-over happens with the small marker large (deck rebuilt 3 November).
 
+## 2026-11-03: the corner exit, simulated
+
+The lab's weak moment is the carrier leaving a fillet for a straight. `FILLET=8,15.85` turns the
+simulated carrier at 0.2 rad/s for one quarter turn, 8 s after acquisition, at the lab's
+0.2 m/s, PID, 20 detections/s, feedforward off as on the vehicle. The loop lags the turn by
+21 cm at the corner's end, then settles under 5 cm within 4 s of the exit, with no overshoot
+(`images/fig_corner_exit.png` in the writing repo). In the world frame of the simulation the
+corner is a lag, not a whip. The vehicle's overcompensation at the same moment is the
+autopilot's frame: indoors it rides on the deck's markers and its heading snaps 50 to 60
+degrees once per fillet (log, 3 November), which the simulation cannot reproduce because its
+frame is the world. The remedy on the vehicle is therefore the autopilot's heading source,
+not the loop; until then the landing fits in a straight. Aside: the same run with the
+feedforward on lost the carrier at acquisition, the estimate seeded against the carrier's
+motion at 0.2 m/s; the campaigns that chose the feedforward ran at 0.75 m/s.
+

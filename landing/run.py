@@ -88,7 +88,12 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     print(f'[run] law {law}  k {k}  ti {g("control.ti")}  td {g("control.td")}  tau_ff {tau_ff}  mission {mission}')
     v_fwd = float(os.environ.get('SPEED', g('carrier.speed'))); w = g('carrier.yaw_rate') if yaw_rate is None else yaw_rate
     turns = os.environ.get('RANDOM_TURNS')               # "<seed>": the carrier redraws its yaw rate every 5 s, uniform within +-w, so
-    w_at = lambda t: float(np.random.default_rng(int(turns) * 1000 + int(t // 5)).uniform(-w, w)) if turns else w   # each run winds differently
+    fillet = [float(v) for v in os.environ['FILLET'].split(',')] if os.environ.get('FILLET') else None   # "a,b": one turn at the
+    t_acq = None                                          # yaw rate from a to b seconds after acquisition, straight otherwise: a corner
+    def w_at(t):                                          # of the lab's square, to watch the loop at the corner's exit (3 Nov 2026)
+        if fillet:
+            return w if (t_acq is not None and fillet[0] <= t - t_acq <= fillet[1]) else 0.0
+        return float(np.random.default_rng(int(turns) * 1000 + int(t // 5)).uniform(-w, w)) if turns else w   # each run winds differently
     beacon = (beacon_sigma if beacon_sigma is not None else float(os.environ.get('BEACON_SIGMA_M', g('beacon.sigma_m'))),
               float(os.environ.get('BEACON_RATE_HZ', g('beacon.rate_hz'))),
               float(os.environ.get('BEACON_LATENCY_S', g('beacon.latency_s'))))
@@ -380,6 +385,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 fix_err = float(np.linalg.norm(np.array(fix) - gc[0][:2])) if (fix is not None and gc) else float('nan')
                 acquired = {'t_acquire_s': time.time() - t_phase, 'range_at_acquire_m': dist,
                             'fix_error_m': fix_err, 'marker': used}
+                t_acq = t_sim
                 print(f'[run] ACQUIRED marker {used} after {acquired["t_acquire_s"]:.1f} s, '
                       f'{dist:.2f} m from the carrier, {d_fix:.2f} m from its fix (fix {fix_err:.2f} m off)')
                 phase, t_phase = ('check' if do_check else 'track'), time.time(); check_buf = []
