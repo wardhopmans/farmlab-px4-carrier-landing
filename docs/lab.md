@@ -124,11 +124,14 @@ commands nothing, in the air too: it is the way to watch the pipeline on a pilot
 
 After any rebuild of the deck, measure the layout before flying: the same observe run, the
 vehicle level on a support about 1 m over the deck with all markers in view, 20 s. With the
-aim marker in view the line also prints `layout 5: x .. y .. dz .. (n=..)` per marker, the
-camera's own measurement of each marker's centre relative to the aim marker's along the deck
-and to its left, and its face height, averaged over the run. Those are the `x`, `y`, `dz` of
-the marker list in `config.yaml`; update them when they differ from the config by more than
-2 cm, then rerun and check the agreement line. The ruler is the cross-check, not the other
+aim marker in view the line also prints `layout 5: x .. y .. dz .. rot .. (n=..)` per marker,
+the camera's own measurement of each marker's centre relative to the aim marker's along the
+deck and to its left, its face height, and how far its top edge is turned from the aim
+marker's in degrees, averaged over the run. Those are the `x`, `y`, `dz`, `rot` of the marker
+list in `config.yaml`; update them when they differ from the config by more than 2 cm or
+2 degrees, then rerun and check the agreement line. A `rot` left at 0 for a marker glued a few
+degrees turned is a step in the deck heading, and a yaw jerk of the vehicle, every time the
+weight moves between markers. The ruler is the cross-check, not the other
 way round: the loop flies the camera's geometry.
 
     MARKERS=markers_avular_new HW=1 LINK=mavlink PX4_URL=none BENCH_ALT=1.0 MISSION=observe MAX_S=20 DETECT_HALF=1 python3 -m landing.run results/layout.csv

@@ -298,13 +298,17 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                         # along the deck's heading and to its left, and its face height; averaged over the run,
                         # these are the x, y, dz the config wants. Redo after any rebuild of the deck.
                         pa = geometry.marker_offset_ned(*last_vis[aim_id][:3], q, fx, markers[aim_id]['size'], cam_xyz)
+                        ha = geometry.marker_heading_ned(*last_vis[aim_id], q, fx)
                         c_, s__ = math.cos(psi), math.sin(psi)
                         for i, (u_, v_, s_, uu, vv) in last_vis.items():
                             if i == aim_id:
                                 continue
                             d = geometry.marker_offset_ned(u_, v_, s_, q, fx, markers[i]['size'], cam_xyz) - pa
-                            lay.setdefault(i, []).append((d[0] * c_ + d[1] * s__, d[0] * s__ - d[1] * c_, -d[2]))
-                        agree += '  layout ' + '; '.join(f'{i}: x {np.mean([v[0] for v in L]):+.3f} y {np.mean([v[1] for v in L]):+.3f} dz {np.mean([v[2] for v in L]):+.3f} (n={len(L)})'
+                            # rot: how far this marker's top edge is turned from the aim marker's, as printed and glued;
+                            # a step in the fused heading at a marker hand-over is this number left at 0
+                            rot = math.degrees((geometry.marker_heading_ned(u_, v_, uu, vv, q, fx) - ha + math.pi) % (2 * math.pi) - math.pi)
+                            lay.setdefault(i, []).append((d[0] * c_ + d[1] * s__, d[0] * s__ - d[1] * c_, -d[2], rot))
+                        agree += '  layout ' + '; '.join(f'{i}: x {np.mean([v[0] for v in L]):+.3f} y {np.mean([v[1] for v in L]):+.3f} dz {np.mean([v[2] for v in L]):+.3f} rot {np.mean([v[3] for v in L]):+.1f} (n={len(L)})'
                                                          for i, L in sorted(lay.items()))
                 if e is not None:
                     # the same offset in the vehicle's own frame, which the hands can check:
