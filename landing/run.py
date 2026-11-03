@@ -64,7 +64,11 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     i_on_aim = os.environ.get('I_ON_AIM', '1' if g('control.i_on_aim_only') else '0') == '1'
     fb = control.MPC() if law == 'mpc' else control.Feedback(k, law, g('control.ti'), g('control.td'), g('control.tau_d'), g('control.i_max'), g('control.i_band'))
     mission = os.environ.get('MISSION', 'land')         # 'velstep' re-identifies the plant; HW: 'observe' | 'hover' | 'land'
-    ev = os.environ.get('EV', '0') == '1'               # feed the autopilot the vehicle's pose in the marker frame
+    ev = os.environ.get('EV', '0') == '1'               # feed the autopilot the vehicle's pose from the markers
+    ev_frame = os.environ.get('EV_FRAME', 'ned')         # 'ned': position relative to the aim point along the autopilot's own
+    # north and east, heading not sent (EKF2_EV_CTRL 11): the frame translates with the deck but never rotates with it.
+    # 'deck': the pose in the deck's frame, heading included (EKF2_EV_CTRL 15), as flown to 3 Nov 2026: in a corner the
+    # autopilot's gyro contradicts the turning frame, it rejects the heading, then snaps 50-60 deg (docs/log.md)
     auto_s = float(os.environ.get('AUTO_OFFBOARD', '0')) and 2.0   # AUTO_OFFBOARD=1: request Offboard after 2 s of markers
     gate = float(os.environ.get('GATE', '0.35'))           # the hand-over accepts a hover within this fraction of the height off centre
     track_s = float(os.environ.get('TRACK_S', g('descent.track_s')))   # hold before the descent, s
@@ -202,7 +206,10 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 od = est.update(last_vis_t, e[:2], px4.vel, psi, 0)              # one fused source: no restart on a switch
             if new_det and ev:
                 # the markers as the positioning system: the vehicle's pose in the marker frame
-                xm, ym, zm, yawm = geometry.pose_in_marker_frame(e, psi, geometry.yaw_of(q))
+                if ev_frame == 'ned':
+                    xm, ym, zm, yawm = -e[0], -e[1], -e[2], geometry.yaw_of(q)   # e is vehicle -> aim point in NED already
+                else:
+                    xm, ym, zm, yawm = geometry.pose_in_marker_frame(e, psi, geometry.yaw_of(q))
                 roll, pitch, _ = geometry.rpy_of(q)
                 px4.send_vision(xm, ym, zm, roll, pitch, yawm, last_vis_t)
         vc = np.zeros(2)

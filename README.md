@@ -101,10 +101,10 @@ Save to file) after the last flight and keep it with the thesis.
 | `SYS_USB_AUTO` | 2 | MAVLink on the USB port to the Pi, always, without a ground station on it |
 | `EKF2_GPS_CTRL` | 0 | no GPS fusion indoors |
 | `EKF2_HGT_REF` | 3 | height from the camera's position feed; the barometer drifted 1.3 m in 45 s |
-| `EKF2_EV_CTRL` | 15 | fuse the external vision feed: the Pi sends position and yaw (`EV=1`), velocity as NaN |
+| `EKF2_EV_CTRL` | 11 | fuse the external vision feed's position and height, not its heading: the Pi sends the position relative to the aim point along the autopilot's own north and east (`EV=1`, `EV_FRAME=ned`, since 4 Nov 2026), so a turning deck does not turn the autopilot's frame; heading from gyro and magnetometer. 15 with `EV_FRAME=deck` is the deck-frame feed flown to 3 Nov |
 | `RC_MAP_OFFB_SW` | 5 | the pilot's Offboard switch; the mission also requests Offboard itself (`AUTO_OFFBOARD=1`) |
 | `COM_FLTMODE1/3/4/6` | 0 / 1 / 1 / 2 | Manual, Altitude, Altitude, Position on the mode switch (channel 7); the hand-back lands in Altitude |
-| `RC_MAP_KILL_SW`, `RC_MAP_ARM_SW` | 9, 10 | kill and arm switches |
+| `RC_MAP_KILL_SW`, `RC_MAP_ARM_SW` | 9, 10 | kill and arm switches (kill on the transmitter's switch F since 3 Nov) |
 | `COM_ARM_WO_GPS` | 1 | arming without a GPS fix |
 | `MAV_0_CONFIG` | 101 | the telemetry radio for QGroundControl, 57600 |
 | `UXRCE_DDS_CFG` | 0 | PX4's DDS client is off: the vehicle flies the MAVLink link. `LINK=ros` on the vehicle needs it on a serial port, `px4_msgs` at 1.15.4 and the topic names of that version in `io_px4_ros.py` |
@@ -187,6 +187,7 @@ The landing itself is one command on the Pi:
 | `DETECT_HALF` [0] | 1: search a half-size frame and refine the corners at full size; about three times cheaper, a marker needs ~36 px instead of ~18 to be found. The Pi 4's way to reach 20 detections/s; off where the computer can search the full frame |
 | `FUSE_EDGE` [0] | 1: a marker within half a side of the frame edge gets no weight in the fusion, full weight from one and a half sides in; against the step at a marker hand-over (lab, 3 Nov) |
 | `FILLET` | simulation: `a,b` seconds after acquisition during which the carrier turns at the run's yaw rate, straight otherwise: one corner of the lab's square |
+| `EV_FRAME` [ned] | vehicle: `ned` sends the markers' position along the autopilot's own axes (`EKF2_EV_CTRL` 11); `deck` the pose in the deck's frame with heading (`EKF2_EV_CTRL` 15), as to 3 Nov |
 | `DETECT_HZ` [0] | simulation: look at only this many camera frames a second, to fly another stack's detection rate (0 = every frame) |
 | `START_Y` [0] | simulation: the vehicle's initial cross-track offset, m; `RANDOM_START=1` in a campaign draws it from ±0.40 m |
 | `BLANK_BELOW` [0] | test only: drop every detection below this altitude in the descent (the loss rule's test) |

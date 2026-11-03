@@ -21,6 +21,15 @@ copied into its container ("Driving the carrier" below).
 3. Lock: motor cables plugged in; pack connected through the fuse; ESP32 onto its power bank.
 4. Vehicle: battery in, placed on the deck with the markers out of the camera's view. Do not arm.
 
+### 0b. Once, 4 November: the autopilot's frame no longer turns with the deck
+
+In QGroundControl, Vehicle Setup, Parameters: `EKF2_EV_CTRL` from 15 to **11**, then reboot the
+autopilot. The Pi then feeds the position along the autopilot's own north and east
+(`EV_FRAME=ned`, the default since this commit) and the heading comes from gyro and
+magnetometer. Before the first landing: the seated and layout checks as always, then a hover
+and a landing on the parked deck (c1's flight) to see the hold is as quiet as before. To go
+back: `EKF2_EV_CTRL` 15 and `EV_FRAME=deck tools/fly.sh`.
+
 ### 1. Terminal A, the robot
 
     ssh -A avular@172.20.10.4                     # password: the robot's
@@ -130,8 +139,8 @@ landing is the same without terminal A.
 - `tools/selftest.py` on the Pi after a `git pull`.
 - The pilot's switches (RadioLink AT9S Pro): Offboard on switch 5, the mode switch on channel 7
   (Manual, Altitude, Position), kill on 9, arm on 10. The switch behind a channel is set in the
-  transmitter's BASIC MENU, AUX-CH; the kill moved to another physical switch on 3 November
-  after the original broke. After any change: props off, arm, flip, the motors must stop. Taking the vehicle back from Offboard: switch 5 up and down
+  transmitter's BASIC MENU, AUX-CH; the kill moved to switch F on 3 November after the
+  original broke. After any change: props off, arm, flip, the motors must stop. Taking the vehicle back from Offboard: switch 5 up and down
   again (the switch is edge-triggered and already "off" after an automatic hand-over), or the
   mode switch to Altitude or Position.
 
