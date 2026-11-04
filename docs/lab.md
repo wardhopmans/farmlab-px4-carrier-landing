@@ -88,7 +88,7 @@ is straight again; higher up the frame is wide enough to descend through a corne
 keeps turning is committed to after 20 s. At 0.6 m the last part is committed to only once the
 offset to the aim marker is within 8 cm (`COMMIT`), held there otherwise, same cap. The
 descent runs at 0.33 m/s (`DESCENT`), so the last 0.6 m takes 1.8 s. On the demo's square
-(straights 4 s, corners 6 s at 0.2 m/s) 16 of 22 hand-overs landed on 4 November. A
+(straights 4 s, corners 6 s at 0.2 m/s) 15 of 22 hand-overs landed on 4 November. A
 turning deck turns the autopilot's frame and its heading snaps in every fillet (log,
 3 November), which is where the deck was lost on 3 November. On the 5 x 5 m floor that is a
 line, not the square; with `TRACK_S=5` the descent starts 5 s after the hand-over and the

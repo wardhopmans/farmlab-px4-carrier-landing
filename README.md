@@ -225,7 +225,7 @@ The landing itself is one command on the Pi:
 | simulation, detection-rate sweep, PID and MPC on equal information (2026-11-01) | 120 | PID 17 mm at 20 detections/s, 61 mm at 11, nothing on deck below 8; MPC 105 mm at 20 |
 | lab, Avular carrier, static (2026-11-02, 11-04) | 2 | c1 4 cm at touchdown; c62 2 cm or less from 1.6 m down |
 | lab, Avular carrier on a 3 m square at 0.2 m/s (2026-11-03) | 16 hand-overs | 2 landed; the autopilot's heading snapping once per fillet, fixed the same night |
-| lab, Avular carrier on a 2.5 m square with 0.8 m fillets at 0.2 m/s, the demonstration (2026-11-04) | 22 hand-overs | 16 landed, 6 handed back; the bars opened and closed on the landing's own events |
+| lab, Avular carrier on a 2.5 m square with 0.8 m fillets at 0.2 m/s, the demonstration (2026-11-04) | 22 hand-overs | 15 landed, 7 handed back; the bars opened and closed on the landing's own events |
 
 Figures: `docs/figures/approaches` (the 96-landing campaign), `touchdown` (this stack against
 the previous ones on identical axes), `footprint` (the 2 October campaign), `camera` (the lab
