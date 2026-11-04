@@ -80,7 +80,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     turn_hold_alt = float(os.environ.get('TURN_HOLD_ALT', '0.6'))        # descent above this height, until straight and settled
     turn_hold_max = float(os.environ.get('TURN_HOLD_MAX', '20'))          # s: a deck that never stops turning (a circle) is committed to after this
     turn_hold_top = float(os.environ.get('TURN_HOLD_TOP', '1.2'))          # m: above this the frame is wide enough to descend through a corner
-    psi_hist, holding, hold_since, hold_spent = [], False, None, False   # hold_spent: committed after the cap, no second hold
+    psi_hist, holding, hold_since, hold_spent, hold_gate = [], False, None, False, False   # hold_spent: committed after the cap, no second hold
     commit = float(os.environ.get('COMMIT', '0'))          # m: at the bottom of the hold band the last part of the descent is
     # committed to only once the offset to the aim marker is within this (the ArUco alignment); held there otherwise, like a corner
     cutoff = float(os.environ.get('CUTOFF', 0.0 if HW else g('descent.cutoff_alt')))  # below it the loop is open; none on the vehicle (docs/decisions.md 2026-10-13)
@@ -208,7 +208,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             if sum(ws) <= 0:                                       # everything at the frame edge: plain weights rather than nothing
                 ws = [seen[i][2] ** 2 for i in seen]; cs = sum(w * math.cos(p) for w, p in zip(ws, pss)); ss = sum(w * math.sin(p) for w, p in zip(ws, pss))
             e = np.average(es, axis=0, weights=ws); psi = math.atan2(ss, cs)
-            psi_hist = [h for h in psi_hist + [(t_sim, psi)] if t_sim - h[0] <= 1.0]   # the deck's heading over the last second
+            psi_hist = [h for h in psi_hist + [(t_sim, psi)] if t_sim - h[0] <= 0.6]   # the deck's heading over the last 0.6 s
             last_ed = e[2]
             if new_det and px4.vel is not None and px4.xy_valid is not False:   # a dead-reckoned velocity is not data
                 od = est.update(last_vis_t, e[:2], px4.vel, psi, 0)              # one fused source: no restart on a switch
@@ -271,11 +271,11 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                 else:
                     # the deck's turn rate as the camera sees it: a corner is 10-15 deg/s, a straight a degree or two of noise
                     turn_rate = ((psi_hist[-1][1] - psi_hist[0][1] + math.pi) % (2 * math.pi) - math.pi) / (psi_hist[-1][0] - psi_hist[0][0]) \
-                        if len(psi_hist) > 1 and psi_hist[-1][0] - psi_hist[0][0] > 0.5 else 0.0
+                        if len(psi_hist) > 1 and psi_hist[-1][0] - psi_hist[0][0] > 0.3 else 0.0
                     turning = turn_hold > 0 and abs(turn_rate) > turn_hold
                     if settle > 0 and (phase == 'track' or holding):
                         # the vehicle's commitment: a timer alone descended onto an offset of a metre (c29, 3 Nov)
-                        quiet = e is not None and float(np.hypot(e[0], e[1])) < (min(settle, commit) if (commit > 0 and holding) else settle) and not turning
+                        quiet = e is not None and float(np.hypot(e[0], e[1])) < (commit if hold_gate else settle) and not turning   # the gate's radius only at the gate
                         settled_since = (settled_since or t_sim) if quiet else None
                         is_settled = settled_since is not None and t_sim - settled_since >= settle_s
                         if phase == 'track' and not is_settled and desc.t0 is not None and t_sim - desc.t0 > track_max and t - last_req > 2.0:
@@ -286,7 +286,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     # a corner during the descent: hold the height while the deck turns, resume once straight and settled
                     misaligned = commit > 0 and e is not None and float(np.hypot(e[0], e[1])) > commit and turn_hold_alt <= alt < turn_hold_alt + 0.12
                     if phase == 'descend' and not holding and not hold_spent and ((turning and turn_hold_alt < alt < turn_hold_top) or misaligned):
-                        holding, hold_since = True, t_sim
+                        holding, hold_since, hold_gate = True, t_sim, not turning
                         print(f'[run] {"corner: deck turning %.0f deg/s" % math.degrees(turn_rate) if turning else "offset %.2f m at the commit height" % float(np.hypot(e[0], e[1]))}, holding at {alt:.2f} m', flush=True)
                     elif holding and (is_settled or t_sim - hold_since > turn_hold_max):
                         print('[run] straight again: resuming the descent' if is_settled else f'[run] still turning after {turn_hold_max:.0f} s: descending anyway', flush=True)
@@ -469,7 +469,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
             HW or gz.drive(v_fwd, w_at(t_sim))
             # the corner hold, as on the vehicle (TURN_HOLD), so the simulation can show it with FILLET
             turn_rate = ((psi_hist[-1][1] - psi_hist[0][1] + math.pi) % (2 * math.pi) - math.pi) / (psi_hist[-1][0] - psi_hist[0][0]) \
-                if len(psi_hist) > 1 and psi_hist[-1][0] - psi_hist[0][0] > 0.5 else 0.0
+                if len(psi_hist) > 1 and psi_hist[-1][0] - psi_hist[0][0] > 0.3 else 0.0
             turning = turn_hold > 0 and abs(turn_rate) > turn_hold
             if holding:
                 quiet = e is not None and float(np.hypot(e[0], e[1])) < (settle or 0.15) and not turning
