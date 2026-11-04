@@ -47,7 +47,7 @@ class Descent:
             return self.hover_alt, True
         self.descending = True
         if hold:
-            self.hold_alt = alt if self.hold_alt is None else self.hold_alt
+            self.hold_alt = alt - 0.08 if self.hold_alt is None else self.hold_alt   # a hand below: no climb back after arresting the sink
             return self.hold_alt, True
         self.hold_alt = None
         return None, alt > self.cutoff

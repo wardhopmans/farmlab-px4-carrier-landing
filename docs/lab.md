@@ -58,7 +58,7 @@ ESP32 on the Pi's USB cable (`--port`) is the steadier link.
 
     ssh x500-pi@172.20.10.10
     cd ~/farmlab-px4-carrier-landing
-    TURN_HOLD=5 SETTLE=0.15 TRACK_S=12 tools/fly.sh   # prints: [fly] run c<N>, then one line a second
+    TURN_HOLD=5 COMMIT=0.08 SETTLE=0.15 TRACK_S=12 tools/fly.sh   # prints: [fly] run c<N>, then one line a second
 
 Only after a change to the deck, run the layout and seated checks first ("Bench check" below).
 
@@ -84,7 +84,9 @@ offset has stayed under 15 cm for 2 s (`SETTLE`); unsettled for 40 s it hands ba
 of descending. A corner during the descent (`TURN_HOLD=5`: the deck's heading turning faster
 than 5 deg/s) holds the height between 0.6 and 1.2 m with the loop closed and resumes on the
 straight; higher up the frame is wide enough to descend through a corner;
-a deck that keeps turning is committed to after 20 s. The landing must fit in a straight: a
+a deck that keeps turning is committed to after 20 s. At 0.6 m the last part is committed to
+only once the offset to the aim marker is within 8 cm (`COMMIT`), held there otherwise, same
+cap. The landing must fit in a straight: a
 turning deck turns the autopilot's frame and its heading snaps in every fillet (log,
 3 November), which is where the deck was lost on 3 November. On the 5 x 5 m floor that is a
 line, not the square; with `TRACK_S=5` the descent starts 5 s after the hand-over and the

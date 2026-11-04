@@ -81,6 +81,8 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     turn_hold_max = float(os.environ.get('TURN_HOLD_MAX', '20'))          # s: a deck that never stops turning (a circle) is committed to after this
     turn_hold_top = float(os.environ.get('TURN_HOLD_TOP', '1.2'))          # m: above this the frame is wide enough to descend through a corner
     psi_hist, holding, hold_since, hold_spent = [], False, None, False   # hold_spent: committed after the cap, no second hold
+    commit = float(os.environ.get('COMMIT', '0'))          # m: at the bottom of the hold band the last part of the descent is
+    # committed to only once the offset to the aim marker is within this (the ArUco alignment); held there otherwise, like a corner
     cutoff = float(os.environ.get('CUTOFF', 0.0 if HW else g('descent.cutoff_alt')))  # below it the loop is open; none on the vehicle (docs/decisions.md 2026-10-13)
     yaw_hold = os.environ.get('YAW_HOLD', '0') == '1'                   # HW: keep the heading of the hand-over instead of turning onto the deck's
     fuse_edge = os.environ.get('FUSE_EDGE', '0') == '1'   # a marker near the frame edge earns less weight (see the fusion)
@@ -273,7 +275,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     turning = turn_hold > 0 and abs(turn_rate) > turn_hold
                     if settle > 0 and (phase == 'track' or holding):
                         # the vehicle's commitment: a timer alone descended onto an offset of a metre (c29, 3 Nov)
-                        quiet = e is not None and float(np.hypot(e[0], e[1])) < settle and not turning
+                        quiet = e is not None and float(np.hypot(e[0], e[1])) < (min(settle, commit) if (commit > 0 and holding) else settle) and not turning
                         settled_since = (settled_since or t_sim) if quiet else None
                         is_settled = settled_since is not None and t_sim - settled_since >= settle_s
                         if phase == 'track' and not is_settled and desc.t0 is not None and t_sim - desc.t0 > track_max and t - last_req > 2.0:
@@ -282,8 +284,10 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     else:
                         is_settled = not turning
                     # a corner during the descent: hold the height while the deck turns, resume once straight and settled
-                    if phase == 'descend' and not holding and not hold_spent and turning and turn_hold_alt < alt < turn_hold_top:
-                        holding, hold_since = True, t_sim; print(f'[run] corner: deck turning {math.degrees(turn_rate):.0f} deg/s, holding at {alt:.2f} m', flush=True)
+                    misaligned = commit > 0 and e is not None and float(np.hypot(e[0], e[1])) > commit and turn_hold_alt <= alt < turn_hold_alt + 0.12
+                    if phase == 'descend' and not holding and not hold_spent and ((turning and turn_hold_alt < alt < turn_hold_top) or misaligned):
+                        holding, hold_since = True, t_sim
+                        print(f'[run] {"corner: deck turning %.0f deg/s" % math.degrees(turn_rate) if turning else "offset %.2f m at the commit height" % float(np.hypot(e[0], e[1]))}, holding at {alt:.2f} m', flush=True)
                     elif holding and (is_settled or t_sim - hold_since > turn_hold_max):
                         print('[run] straight again: resuming the descent' if is_settled else f'[run] still turning after {turn_hold_max:.0f} s: descending anyway', flush=True)
                         holding, hold_spent = False, not is_settled; settled_since = None
@@ -474,8 +478,9 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     holding = False; settled_since = None; print('[run] straight again: resuming the descent', flush=True)
                 elif t_sim - hold_since > turn_hold_max:
                     holding, hold_spent = False, True; print(f'[run] still turning after {turn_hold_max:.0f} s: descending anyway', flush=True)
-            elif phase == 'descend' and not hold_spent and turning and turn_hold_alt < alt < turn_hold_top:
-                holding, hold_since = True, t_sim; print(f'[run] corner: deck turning {math.degrees(turn_rate):.0f} deg/s, holding at {alt:.2f} m', flush=True)
+            elif phase == 'descend' and not hold_spent and ((turning and turn_hold_alt < alt < turn_hold_top) or
+                                                           (commit > 0 and e is not None and float(np.hypot(e[0], e[1])) > commit and turn_hold_alt <= alt < turn_hold_alt + 0.12)):
+                holding, hold_since = True, t_sim; print(f'[run] {"corner" if turning else "offset at the commit height"}: holding at {alt:.2f} m', flush=True)
             alt_cmd, want_closed = desc.step(t_sim, alt, True, holding)      # simulation time: 15 s of track is 15 s
             closed = want_closed and e is not None
             if closed:

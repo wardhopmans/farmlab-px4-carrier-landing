@@ -423,3 +423,15 @@ not the loop; until then the landing fits in a straight. Aside: the same run wit
 feedforward on lost the carrier at acquisition, the estimate seeded against the carrier's
 motion at 0.2 m/s; the campaigns that chose the feedforward ran at 0.75 m/s.
 
+## 2026-11-04: the circling deck, simulated, and the demo's settings
+
+A deck turning at 0.15 rad/s without end, 0.2 m/s, the vehicle's configuration (PID, 20
+detections/s, no feedforward): eight of eight landed, 120 mm off, median; the lag of a
+position loop under the deck's constant acceleration, a * ti / k = 0.04 * 5.6 / 0.94 = 0.24 m,
+is the offset. With the corner hold the same eight landed at 116 mm after the 20 s cap; its
+first version held forever on a circle (re-held after every cap) and was fixed before it flew.
+Settings for the demo: `EV_FRAME=ned` with `EKF2_EV_CTRL` 11, the turn onto the deck at
+60 deg/s, `SETTLE=0.15`, `TURN_HOLD=5` between 0.6 and 1.2 m, `COMMIT=0.08` at 0.6 m; the last
+0.6 m must fall on a straight, since the loop lags a turning deck by 20-30 cm there and the
+frame has 12 cm. Simulated corner in the descent with hold and commit gate: 11 mm.
+
