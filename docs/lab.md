@@ -58,7 +58,7 @@ ESP32 on the Pi's USB cable (`--port`) is the steadier link.
 
     ssh x500-pi@172.20.10.10
     cd ~/farmlab-px4-carrier-landing
-    TURN_HOLD=5 COMMIT=0.08 SETTLE=0.15 TRACK_S=12 tools/fly.sh   # prints: [fly] run c<N>, then one line a second
+    tools/fly.sh                                  # the demo's settings are its defaults; prints: [fly] run c<N>, then one line a second
 
 Only after a change to the deck, run the layout and seated checks first ("Bench check" below).
 
@@ -76,17 +76,19 @@ Hands off the sticks from here; the Offboard switch takes the vehicle back at an
 
 ### 5. Terminal A, start the carrier, on that line
 
-    python3 ~/ws/drive_node.py --line 4.2 --speed 0.2
+    python3 ~/ws/drive_node.py --side 2.5 --radius 0.8 --speed 0.2 --laps 0    # the demo's square
+    python3 ~/ws/drive_node.py --line 4.2 --speed 0.2                           # or one straight of 4.2 m, 21 s
 
-One straight of 4.2 m, 21 s, then it stops by itself (`--line 4.2`). The descent begins only
-once the hover has settled: 12 s after the hand-over at the earliest, and then only when the
-offset has stayed under 15 cm for 2 s (`SETTLE`); unsettled for 40 s it hands back instead
-of descending. A corner during the descent (`TURN_HOLD=5`: the deck's heading turning faster
-than 5 deg/s) holds the height between 0.6 and 1.2 m with the loop closed and resumes on the
-straight; higher up the frame is wide enough to descend through a corner;
-a deck that keeps turning is committed to after 20 s. At 0.6 m the last part is committed to
-only once the offset to the aim marker is within 8 cm (`COMMIT`), held there otherwise, same
-cap. The landing must fit in a straight: a
+The descent begins only once the hover has settled: 4 s after the hand-over at the earliest,
+and then only when the offset has stayed under 15 cm for 1 s (`SETTLE`, `SETTLE_S`); unsettled
+for 40 s it hands back instead of descending. A corner during the descent (`TURN_HOLD=10`: the
+deck's heading turning faster than 10 deg/s; a corner of the square is 13, a straight 0 to 1)
+holds the height between 0.9 and 0.6 m with the loop closed and resumes 0.3 s after the deck
+is straight again; higher up the frame is wide enough to descend through a corner; a deck that
+keeps turning is committed to after 20 s. At 0.6 m the last part is committed to only once the
+offset to the aim marker is within 8 cm (`COMMIT`), held there otherwise, same cap. The
+descent runs at 0.33 m/s (`DESCENT`), so the last 0.6 m takes 1.8 s. On the demo's square
+(straights 4 s, corners 6 s at 0.2 m/s) 16 of 22 hand-overs landed on 4 November. A
 turning deck turns the autopilot's frame and its heading snaps in every fillet (log,
 3 November), which is where the deck was lost on 3 November. On the 5 x 5 m floor that is a
 line, not the square; with `TRACK_S=5` the descent starts 5 s after the hand-over and the
@@ -108,6 +110,21 @@ point within 2 cm (bench check), so no ruler is needed and the bars may close at
 The run's files are `results/land/c<N>.csv`, `.mjpeg`, `.log`. A false start that should not
 count: `tools/drop_last.sh` deletes the last run of the series, on the Pi and in the data
 repository, and the next `fly.sh` reuses its number.
+
+### 7b. The Pi's SD card
+
+The Pi lost files once after its power was pulled (4 November: an empty `landing/run.py`, a
+damaged git store). Shut it down with `sudo poweroff` before the power goes. If a tree is
+damaged (`git status` complains of empty objects, `python3 -m landing.run` exits at once with
+nothing printed): clone afresh beside it and move the results across:
+
+    cd ~ && git clone git@github-labdata:wardhopmans/farmlab-px4-carrier-landing.git fresh
+    mv ~/farmlab-px4-carrier-landing/results ~/fresh/ && mv ~/farmlab-px4-carrier-landing ~/farmlab-broken && mv ~/fresh ~/farmlab-px4-carrier-landing
+    cd ~/farmlab-px4-carrier-landing && python3 tools/selftest.py
+
+The Pi pulls and pushes GitHub as the account WardsData through `~/.ssh/labdata` (a
+collaborator on both repositories); `origin` of the code repository points at the
+`github-labdata` host alias for that reason.
 
 ### 8. The logs leave the Pi by themselves
 

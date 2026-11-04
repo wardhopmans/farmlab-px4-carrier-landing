@@ -188,7 +188,6 @@ The landing itself is one command on the Pi:
 | `I_ON_AIM` [`control.i_on_aim_only`] | 1: integrate only while the aim marker is in view |
 | `PX4_URL=none`, `BENCH_ALT` [1.0] | no autopilot: a level vehicle at that height, nothing armed, nothing sent. Camera checks on the bench with props off and no battery |
 | `DETECT_HALF` [0] | 1: search a half-size frame and refine the corners at full size; about three times cheaper, a marker needs ~36 px instead of ~18 to be found. The Pi 4's way to reach 20 detections/s; off where the computer can search the full frame |
-| `FUSE_EDGE` [0] | 1: a marker within half a side of the frame edge gets no weight in the fusion, full weight from one and a half sides in; against the step at a marker hand-over (lab, 3 Nov) |
 | `FILLET` | simulation: `a,b` seconds after acquisition during which the carrier turns at the run's yaw rate, straight otherwise: one corner of the lab's square |
 | `EV_FRAME` [ned] | vehicle: `ned` sends the markers' position along the autopilot's own axes (`EKF2_EV_CTRL` 11); `deck` the pose in the deck's frame with heading (`EKF2_EV_CTRL` 15), as to 3 Nov |
 | `DETECT_HZ` [0] | simulation: look at only this many camera frames a second, to fly another stack's detection rate (0 = every frame) |
@@ -223,6 +222,10 @@ The landing itself is one command on the Pi:
 | lab, static board (2026-10-13) | 2 | hold within 9 cm, descent within 5 cm, closed loop to 0.27 m |
 | lab, board dragged on a cord (2026-10-13) | 1 | following within 18 cm for 20 s, descent within 11 cm |
 | lab, turning board (2026-10-13) | 1 | landed |
+| simulation, detection-rate sweep, PID and MPC on equal information (2026-11-01) | 120 | PID 17 mm at 20 detections/s, 61 mm at 11, nothing on deck below 8; MPC 105 mm at 20 |
+| lab, Avular carrier, static (2026-11-02, 11-04) | 2 | c1 4 cm at touchdown; c62 2 cm or less from 1.6 m down |
+| lab, Avular carrier on a 3 m square at 0.2 m/s (2026-11-03) | 16 hand-overs | 2 landed; the autopilot's heading snapping once per fillet, fixed the same night |
+| lab, Avular carrier on a 2.5 m square with 0.8 m fillets at 0.2 m/s, the demonstration (2026-11-04) | 22 hand-overs | 16 landed, 6 handed back; the bars opened and closed on the landing's own events |
 
 Figures: `docs/figures/approaches` (the 96-landing campaign), `touchdown` (this stack against
 the previous ones on identical axes), `footprint` (the 2 October campaign), `camera` (the lab

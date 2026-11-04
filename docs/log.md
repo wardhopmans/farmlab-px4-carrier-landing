@@ -435,3 +435,17 @@ Settings for the demo: `EV_FRAME=ned` with `EKF2_EV_CTRL` 11, the turn onto the 
 0.6 m must fall on a straight, since the loop lags a turning deck by 20-30 cm there and the
 frame has 12 cm. Simulated corner in the descent with hold and commit gate: 11 mm.
 
+## 2026-11-04: the demonstration
+
+Twenty-three starts on the deck (c62 to c84), c62 parked and the rest on the 2.5 m square
+with 0.8 m fillets at 0.2 m/s: 22 hand-overs, 16 landings declared by the deck rule, 6 handed
+back. Settings, now the launcher's defaults: `DESCENT=0.33`, `SETTLE=0.15`, `SETTLE_S=1`,
+`TURN_HOLD=10`, `TURN_HOLD_S=0.3`, `TURN_HOLD_TOP=0.9`, `COMMIT=0.08`, `TRACK_S=4`, the heading
+from the autopilot's gyro (`EV_FRAME=ned`, `EKF2_EV_CTRL` 11), the turn onto the deck at
+60 deg/s. c62 on the parked deck: 2 cm or less from 1.6 m to the deck. c67 on the square: a
+corner hold at 1.13 m for the corner's 6 s, released a second after its end, the gate at
+0.71 m for 1 s, down in 1.8 s, 3 cm off. The edge-weighted fusion (`FUSE_EDGE`, no gain in
+simulation) is removed. The bars opened on every arming and closed on every declared landing
+within 12 cm. The Pi's SD card lost `landing/run.py` and two git objects after a power cut
+during the day; a fresh clone restored it (lab notes, 7b).
+
