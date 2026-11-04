@@ -80,6 +80,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     turn_hold_alt = float(os.environ.get('TURN_HOLD_ALT', '0.6'))        # descent above this height, until straight and settled
     turn_hold_max = float(os.environ.get('TURN_HOLD_MAX', '20'))          # s: a deck that never stops turning (a circle) is committed to after this
     turn_hold_top = float(os.environ.get('TURN_HOLD_TOP', '1.2'))          # m: above this the frame is wide enough to descend through a corner
+    turn_hold_s = float(os.environ.get('TURN_HOLD_S', '0.5'))              # s: straight this long releases a corner hold (alignment is the gate's job)
     psi_hist, holding, hold_since, hold_spent, hold_gate = [], False, None, False, False   # hold_spent: committed after the cap, no second hold
     commit = float(os.environ.get('COMMIT', '0'))          # m: at the bottom of the hold band the last part of the descent is
     # committed to only once the offset to the aim marker is within this (the ArUco alignment); held there otherwise, like a corner
@@ -274,10 +275,15 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                         if len(psi_hist) > 1 and psi_hist[-1][0] - psi_hist[0][0] > 0.3 else 0.0
                     turning = turn_hold > 0 and abs(turn_rate) > turn_hold
                     if settle > 0 and (phase == 'track' or holding):
-                        # the vehicle's commitment: a timer alone descended onto an offset of a metre (c29, 3 Nov)
-                        quiet = e is not None and float(np.hypot(e[0], e[1])) < (commit if hold_gate else settle) and not turning   # the gate's radius only at the gate
+                        # the vehicle's commitment: a timer alone descended onto an offset of a metre (c29, 3 Nov). A corner hold
+                        # is released by the straight alone (c65: the alignment wait at 1.1 m ate the whole straight); the
+                        # gate at 0.6 m asks for the alignment, within `commit`, for `settle_s`
+                        if holding and not hold_gate:
+                            quiet, need = not turning, turn_hold_s
+                        else:
+                            quiet, need = e is not None and float(np.hypot(e[0], e[1])) < (commit if hold_gate else settle) and not turning, settle_s
                         settled_since = (settled_since or t_sim) if quiet else None
-                        is_settled = settled_since is not None and t_sim - settled_since >= settle_s
+                        is_settled = settled_since is not None and t_sim - settled_since >= need
                         if phase == 'track' and not is_settled and desc.t0 is not None and t_sim - desc.t0 > track_max and t - last_req > 2.0:
                             px4.hand_back(); last_req = t
                             print(f'[run] not settled within {settle:.2f} m for {settle_s:.0f} s in {track_max:.0f} s: handing back to the pilot', flush=True)
