@@ -72,6 +72,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     auto_s = float(os.environ.get('AUTO_OFFBOARD', '0')) and 2.0   # AUTO_OFFBOARD=1: request Offboard after 2 s of markers
     gate = float(os.environ.get('GATE', '0.35'))           # the hand-over accepts a hover within this fraction of the height off centre
     track_s = float(os.environ.get('TRACK_S', g('descent.track_s')))   # hold before the descent, s
+    desc_rate = float(os.environ.get('DESCENT', g('descent.rate')))   # m/s: the descent rate; 0.25 in every campaign, a faster last metre spends less of it in a corner
     settle = float(os.environ.get('SETTLE', '0'))          # m: after TRACK_S, descend only once the offset has stayed under this
     settle_s = float(os.environ.get('SETTLE_S', '2'))      # for this long (0 = the timer alone, as every simulation campaign)
     track_max = float(os.environ.get('TRACK_MAX', '40'))   # s: unsettled this long after hand-over, hand back rather than descend
@@ -123,7 +124,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
     px4 = __import__('landing.io_px4', fromlist=['Bench']).Bench() if os.environ.get('PX4_URL') == 'none' else Px4()   # PX4_URL=none: no autopilot on the bench
     fixsrc = io_ros.CarrierFix() if FIX == 'ros' else None       # the carrier's fix over ROS 2, or the sim's in-process model
     state = io_ros.StatePub() if (LINK == 'ros' or os.environ.get('STATE') == 'ros') else None   # the landing's state, for anyone listening
-    desc = control.Descent(g('descent.hover_alt'), track_s, g('descent.rate'), cutoff)
+    desc = control.Descent(g('descent.hover_alt'), track_s, desc_rate, cutoff)
 
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     fh = open(out, 'w', newline=''); wr = csv.writer(fh)
@@ -262,7 +263,7 @@ def main(out, yaw_rate=None, beacon_sigma=None, law=None):
                     px4.offboard(); auto_armed = False; last_req = t
                     print(f'[run] markers for {auto_s:.0f} s while hovering at {alt:.2f} m: requesting OFFBOARD', flush=True)
                 if px4.offboard_active and px4.armed:          # Offboard left over from the last landing, disarmed on the deck, is not a hand-over
-                    desc = control.Descent(alt, float('inf') if mission == 'hover' else track_s, g('descent.rate'), cutoff)
+                    desc = control.Descent(alt, float('inf') if mission == 'hover' else track_s, desc_rate, cutoff)
                     fb.reset(); phase, t_phase = 'track', time.time(); yaw_fix = geometry.yaw_of(q) if yaw_hold else None
                     holding, settled_since, hold_spent = False, None, False
                     print(f'[run] OFFBOARD at {alt:.2f} m: {"holding over the aim point" if mission == "hover" else "tracking, then descending"}', flush=True)
