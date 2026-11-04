@@ -24,7 +24,9 @@ firmware keeps the bar position in flash and homes against the mechanical stop.
 
 ## Wiring
 
-`breadboard_wiring.svg` is the board as built, hole by hole, with the wire list (drawn by the author, 4 November 2026); the table is the signal view of the same thing.
+`breadboard_wiring.svg` is the board as built, hole by hole, with the wire list (drawn by the author, 4 November 2026), `breadboard_wiring.png` the same for viewing here; the table is the signal view of the same thing.
+
+![the breadboard as built](breadboard_wiring.png)
 
 | signal | ESP32 pin | note |
 |---|---|---|
