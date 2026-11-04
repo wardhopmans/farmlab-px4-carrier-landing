@@ -56,3 +56,7 @@ Motors connected before the pack; the pack through the fuse; the controller last
 needs the hotspot up first). Pack disconnected before a motor is unplugged: a stepper
 unplugged under power destroys a TMC2209. The controller on its own supply keeps the position
 count through a motor-rail brown-out.
+
+![the board on the carrier, pack and fuse](photo_pack.jpg)
+
+![the board](photo_breadboard.jpg)

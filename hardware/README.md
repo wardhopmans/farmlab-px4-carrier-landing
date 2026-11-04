@@ -9,3 +9,7 @@
 | `electronics/` | parts list, wiring and power of the lock drive; firmware in `ugv/lock_firmware/` |
 
 Marker sheets to print are `docs/print/`; the deck layout and marker positions are `config.yaml`.
+
+![the deck as built](photo_deck.jpg)
+
+![the vehicle's feet](photo_feet.jpg)
