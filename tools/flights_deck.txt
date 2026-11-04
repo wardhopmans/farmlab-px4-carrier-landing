@@ -1,0 +1,5 @@
+# the deck's state per run, which the logs cannot record: parked | line | square 3 m | square 2.5 m
+c1 parked
+c3 square 3 m
+c4 square 3 m
+c62 parked
