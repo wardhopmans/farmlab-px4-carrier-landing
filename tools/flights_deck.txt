@@ -3,3 +3,25 @@ c1 parked
 c3 square 3 m
 c4 square 3 m
 c62 parked
+c63 square 2.5 m
+c64 square 2.5 m
+c65 square 2.5 m
+c66 square 2.5 m
+c67 square 2.5 m
+c68 square 2.5 m
+c69 square 2.5 m
+c70 square 2.5 m
+c71 square 2.5 m
+c72 square 2.5 m
+c73 square 2.5 m
+c74 square 2.5 m
+c75 square 2.5 m
+c76 square 2.5 m
+c77 square 2.5 m
+c78 square 2.5 m
+c79 square 2.5 m
+c80 square 2.5 m
+c81 square 2.5 m
+c82 square 2.5 m
+c83 square 2.5 m
+c84 square 2.5 m

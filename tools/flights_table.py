@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The vehicle's flights as a table, from the lab data repository: one row per hand-over.
 
-    usage: flights_table.py <data dir with c*.csv and c*.log> [--tex]
+    usage: flights_table.py <data dir with c*.csv and c*.log> [--tex] [--from c62]
 
 Per hand-over: run, hand-over height, outcome (landed by the deck rule / handed back / stopped),
 the camera's last offset in the descent and the height it was decoded at, and the hover's quiet
@@ -11,6 +11,7 @@ filled from tools/flights_deck.txt ("c62 parked" per line) and left blank otherw
 import csv, glob, math, os, re, sys
 
 d = sys.argv[1]; tex = '--tex' in sys.argv
+first = int(sys.argv[sys.argv.index('--from') + 1][1:]) if '--from' in sys.argv else 0   # the first run to list
 deck = {}
 here = os.path.dirname(os.path.abspath(__file__))
 if os.path.exists(f'{here}/flights_deck.txt'):
@@ -20,6 +21,8 @@ if os.path.exists(f'{here}/flights_deck.txt'):
 rows = []
 for log in sorted(glob.glob(f'{d}/c*.log'), key=lambda x: int(re.findall(r'c(\d+)\.log', x)[0])):
     run = re.findall(r'(c\d+)\.log', log)[0]
+    if int(run[1:]) < first:
+        continue
     text = open(log).read().splitlines()
     csvf = log[:-4] + '.csv'
     data = list(csv.DictReader(open(csvf))) if os.path.exists(csvf) else []
