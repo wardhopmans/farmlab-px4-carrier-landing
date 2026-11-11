@@ -51,8 +51,8 @@ the simulator and PX4 1.15.4 on the vehicle (Pixhawk 6C), ROS 2 Jazzy, OpenCV 4.
 
 ### The simulation PC
 
-    sudo apt install python3-opencv python3-numpy python3-yaml python3-matplotlib ffmpeg
-    pip install --user --break-system-packages pymavlink
+    sudo apt install python3-opencv python3-numpy python3-yaml python3-matplotlib python3-pandas python3-scipy python3-serial ffmpeg
+    pip install --user --break-system-packages pymavlink cvxpy   # cvxpy only for the MPC comparison (law `mpc`)
 
     # Gazebo Harmonic with its Python bindings, from the OSRF repository (gazebosim.org/docs/harmonic/install_ubuntu)
     sudo apt install gz-harmonic python3-gz-transport13 python3-gz-msgs10
@@ -74,7 +74,9 @@ the simulator and PX4 1.15.4 on the vehicle (Pixhawk 6C), ROS 2 Jazzy, OpenCV 4.
 
 A `px4_msgs` built from another PX4 version deserialises silently wrong, which is why both are
 pinned (`docs/decisions.md`). ROS 2 and the agent are needed for the default `LINK=ros`; with
-`LINK=mavlink` the simulation runs without them.
+`LINK=mavlink` the simulation runs without them. The flight code needs OpenCV, NumPy, YAML and
+pymavlink only; pandas, SciPy and cvxpy serve the figure scripts and the MPC law, pyserial the
+lock bridge over USB. A workspace elsewhere: `ROS_WS=~/ros2_ws ./run.sh ...`.
 
 ### The vehicle's Raspberry Pi (Ubuntu Server 24.04)
 
