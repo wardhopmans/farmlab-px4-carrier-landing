@@ -15,6 +15,9 @@ to zero. The carrier provides a position fix and nothing else, and the fix guide
 only until the first marker decodes. Ground truth scores a simulated landing afterwards and never
 enters the loop.
 
+New to the project: `docs/handover.md` says where it stands, which machine runs what, and how to
+set up a flight on a deck of your own.
+
 ## Layout
 
 | path | what |
@@ -33,9 +36,11 @@ enters the loop.
 | `ugv/drive_node.py` | drives the Avular Origin One round a square with filleted corners for a moving-carrier landing: `/robot/cmd_vel_user` in USER control mode, run inside the robot's `user` container, `--odom` records the carrier's own path (`docs/lab.md`) |
 | `config.yaml` | every parameter in one place, tagged MEASURED, IDENTIFIED, DERIVED, CHOSEN or DESIGN; only CHOSEN ones are knobs |
 | `run.sh`, `tools/campaign.sh` | one simulated landing; a batch of them |
+| `tools/sync_data.sh`, `tools/drop_last.sh` | the vehicle's logs to the private lab data repository after every run; a false start deleted from both |
+| `hardware/` | the carrier deck and the vehicle's feet as built: CAD (`cad/`), the lock drive's parts, wiring and power (`electronics/`), photos |
 | `sim/` | the world; the carrier and the vehicle models, generated from `config.yaml` before every run |
 | `tools/` | checks, figures, print sheets (table below) |
-| `docs/` | `decisions.md` (why), `lab.md` (how to fly), `log.md` (what was flown), `print/` (marker sheets, layout), `figures/` |
+| `docs/` | `handover.md` (start here), `decisions.md` (why), `lab.md` (how to fly), `log.md` (what was flown), `print/` (marker sheets, layout), `figures/` |
 | `results/` | ignored by git. Every run writes `<name>.csv`, `<name>_contact.json` and its logs there |
 
 ## Install
@@ -151,9 +156,15 @@ then `tools/banner.py`, `tools/trajectory_panel.py` and `tools/make_video.sh`.
 
 `docs/lab.md` is the procedure, step by step: the bench check, the pilot's switches, the hand-over
 rule, what every line of the status output means, the bars, and how to get the data off the Pi.
-The landing itself is one command on the Pi:
+The landing itself is one command on the Pi, numbered by itself as `results/land/c<N>`:
 
-    N=1; STATE=ros TRACK_S=20 REC=results/land/l$N.avi HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 MISSION=land EV=1 AUTO_OFFBOARD=1 MAX_V=0.5 MAX_S=900 python3 -m landing.run results/land/l$N.csv 0 - pid
+    tools/fly.sh                       # the demonstration's settings; any knob in front overrides (TRACK_S=20 tools/fly.sh)
+    MARKERS=markers_avular_new tools/fly.sh   # another deck's marker list (docs/handover.md)
+
+It expands to `python3 -m landing.run` with `HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 EV=1
+AUTO_OFFBOARD=1 STATE=ros DETECT_HALF=1` and the recorder on; the top of the script lists the
+defaults. A layout check or a pilot's flight with nothing commanded is the same with
+`MISSION=observe` (`docs/lab.md`, "Bench check").
 
 ## Knobs
 
@@ -193,6 +204,9 @@ The landing itself is one command on the Pi:
 | `DETECT_HZ` [0] | simulation: look at only this many camera frames a second, to fly another stack's detection rate (0 = every frame) |
 | `START_Y` [0] | simulation: the vehicle's initial cross-track offset, m; `RANDOM_START=1` in a campaign draws it from ±0.40 m |
 | `BLANK_BELOW` [0] | test only: drop every detection below this altitude in the descent (the loss rule's test) |
+| `MARKERS` [markers] | which marker list in `config.yaml` describes the deck: `markers` the simulated one, `markers_avular_new` the carrier as built; a new deck is a new list (`docs/handover.md`) |
+| `RANDOM_TURNS` [off] | simulation, `campaign.sh`: the cell's yaw rate is the carrier's maximum and it redraws its yaw rate every 5 s, seeded by the run number (the "winding" approach) |
+| `LAB_DATA` [~/lab-data] | the vehicle: the private data repository `sync_data.sh` pushes every run's logs to, if cloned there |
 | `CAMPAIGN_DIR` [results/campaign], `ROS_SETUP`, `ROS_WS` | `campaign.sh` and `run.sh` paths |
 
 ## Tools
@@ -203,7 +217,9 @@ The landing itself is one command on the Pi:
 | `score.py <dir>` | a directory of simulated runs: centre to marker at first contact, skids in the capture area |
 | `campaign_figures.py <dir> <out>` | touchdown panels per law and per approach on common axes, plus `summary.md` |
 | `footprint.py <dir> <out>` | deck-scale footprints and distributions for a straight/turning campaign |
-| `cam_check.py [source] [s]` | camera bring-up on the vehicle: frame rate, detections, fx from a marker at a known range, motion limit |
+| `cam_check.py [source] [s]` | camera bring-up on the vehicle: frame rate, detections, fx from a marker at a known range (`MARKER_SIZE`, `RANGE` in m), motion limit; `CAM_W`, `CAM_H` [1280x720], `LOG=<file>` |
+| `pi_timing.py` | where the time goes per camera frame on the Pi, stage by stage, on the bench |
+| `draw_rec.py <rec> <csv>` | draws the detections onto a flight's untouched recording afterwards, on the PC |
 | `camera_figures.py` | the lab camera's decode floor and motion-blur limit, from the 2026-10-06 measurements |
 | `carrier_check.py` | the simulated carrier does what it is told and reports it: speed, yaw rate, odometry |
 | `sysid_fit.py <velstep.csv>` | fits the plant to a `MISSION=velstep` run and gives the phase margin of the current gain |
@@ -211,6 +227,11 @@ The landing itself is one command on the Pi:
 | `print_markers.py`, `layout_figure.py` | the marker sheets at true size and the layout instruction in `docs/print/` |
 | `banner.py`, `trajectory_panel.py`, `make_video.sh` | the presentation clip from a recorded run |
 | `campaign.sh` | the batch runner |
+| `fly.sh [prefix]`, `drop_last.sh [prefix]`, `sync_data.sh` | the vehicle: one numbered landing; delete the last one as a false start; push the logs to the data repository |
+| `flights_table.py <dir> [--tex] [--from cN]`, `flights_deck.txt` | the vehicle's hand-overs as a table from the data repository, one row per hand-over; the deck's state per run, which the logs cannot record |
+| `hw_convergence.py` | the vehicle's landings drawn over the simulated PID band, offset against time to touchdown |
+| `convergence.py`, `rate_figure.py` | error against time to contact for every run of a cell; landing success against the detection rate achieved |
+| `footprints.py`, `compare_stacks.py`, `baseline_reanalysis.py`, `gupta_schema.py` | this stack against the inherited one: skid footprints on one deck, scored by the skids; the inherited campaign re-read on the columns its report left unused; one of our logs rewritten in its schema so its analysis runs unchanged |
 
 ## Results
 
@@ -227,9 +248,9 @@ The landing itself is one command on the Pi:
 | lab, Avular carrier on a 3 m square at 0.2 m/s (2026-11-03) | 16 hand-overs | 2 landed; the autopilot's heading snapping once per fillet, fixed the same night |
 | lab, Avular carrier on a 2.5 m square with 0.8 m fillets at 0.2 m/s, the demonstration (2026-11-04) | 22 hand-overs | 15 landed, 7 handed back; the bars opened and closed on the landing's own events |
 
-Figures: `docs/figures/approaches` (the 96-landing campaign), `touchdown` (this stack against
-the previous ones on identical axes), `footprint` (the 2 October campaign), `camera` (the lab
-lens). Every intermediate finding, with its date, is in `docs/log.md`; the rules they produced
+Figures: `docs/figures/approaches` (the 96-landing campaign), `rendezvous` (PI, PID and MPC on the
+winding carrier), `touchdown` (this stack against the previous ones on identical axes),
+`footprint` (the 2 October campaign), `camera` (the lab lens). Every intermediate finding, with its date, is in `docs/log.md`; the rules they produced
 are in `docs/decisions.md`, which also lists what is open.
 
 ## Credits
