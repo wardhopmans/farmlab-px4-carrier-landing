@@ -234,7 +234,7 @@ heading instead of turning onto the board's.
    OFFBOARD` and the autopilot's answer. The pilot's switch does the same by hand. The request is
    not repeated until the markers have been lost and found again.
 4. In Offboard the phase is `track`: the vehicle holds over the aim point for `TRACK_S` seconds
-   and turns onto the board's heading at no more than 90°/s. Then `descend` at 0.25 m/s, closed on
+   and turns onto the board's heading at no more than 60°/s (`control.yaw_rate_dps`). Then `descend` at `DESCENT` m/s (0.33 with `fly.sh`, 0.25 in every simulation campaign), closed on
    the camera all the way down; the 50 mm marker decodes to about 0.27 m.
 5. Markers lost: in `track`, three seconds without them hands the vehicle back to the pilot in
    Altitude mode. In the descent the last command plus the measured exit rate carries the vehicle
@@ -389,7 +389,7 @@ on the laptop for the mode request.
 Per run: `lN.csv`, one row per loop tick (20 Hz) with the phase, the marker used and its pixel
 position and size, the offset `e_n e_e e_d`, the feedforward `vc_*`, the command `u_*`, height,
 yaw, the EKF velocity, the estimated deck heading; the ground-truth columns are `nan` on the
-vehicle. `lN_contact.json` records the height at disarm. `lN.avi` is the camera with the
-detections drawn, `lN.log` the terminal output if it was tee'd. The autopilot's own log (the
+vehicle. `lN_contact.json` records the height at disarm. `lN.mjpeg` is the camera's own frames
+(`tools/draw_rec.py` draws the detections on them), `lN.log` the terminal output. The autopilot's own log (the
 ulog with the EKF's story) comes from QGroundControl, Analyze, Log Download. `tools/score.py`
 needs ground truth and is for simulated runs; a lab run is read from its CSV.

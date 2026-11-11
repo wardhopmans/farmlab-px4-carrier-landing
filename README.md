@@ -1,9 +1,10 @@
 # landing
 
 Vision-guided landing of a quadrotor on a moving carrier: a downward camera, ArUco markers on
-the deck, one control loop, one script. Flown in simulation (Gazebo and PX4 SITL, some 300
-landings) and in the lab on the Holybro X500, on a static, a dragged and a turning board, with the
-carrier's lock bars closing on the drone's own touchdown report.
+the deck, one control loop, one script. Flown in simulation (Gazebo and PX4 SITL, some 400
+landings) and in the lab on a Holybro X500 landing on an Avular Origin One driving a square,
+with the carrier's lock bars closing on the drone's own touchdown report (15 landings in 22
+hand-overs on the demonstration day, 4 November 2026).
 
     u = v_c + fb(e)
 
@@ -15,10 +16,324 @@ to zero. The carrier provides a position fix and nothing else, and the fix guide
 only until the first marker decodes. Ground truth scores a simulated landing afterwards and never
 enters the loop.
 
-New to the project: `docs/handover.md` says where it stands, which machine runs what, and how to
-set up a flight on a deck of your own.
+This file takes you from a blank machine to a first simulated landing (an hour), then through
+the things that have to be set up once before the vehicle flies, each with its check. The flight
+day itself is `docs/lab.md`, command by command. `docs/handover.md` says where the project
+stands and who has access to what; `docs/log.md` what was flown, by date; `docs/decisions.md`
+why things are as they are, and what is open.
 
-## Layout
+## The system
+
+Three computers and an autopilot. Each has its own install section below and they are
+independent: the simulation never needs the vehicle, the vehicle never needs the simulator.
+
+    simulation PC ............ Gazebo + PX4 SITL + this code       (no hardware; every campaign)
+
+    vehicle: Holybro X500      Raspberry Pi 4 ---USB/MAVLink--- Pixhawk 6C (PX4 1.15.4)
+                               |  this code, the C920 camera        the pilot's radio
+                               |
+                        phone hotspot (WiFi)
+                      /        |            \
+         laptop (ssh,   lock bars: ESP32     carrier: Avular Origin One
+         QGroundControl)  + 2 steppers         drives itself, ugv/drive_node.py
+                          (UDP, port 4210)     inside its own container
+
+The Pi runs the loop and talks to the autopilot over USB. The laptop is only a screen onto the
+Pi and the ground station for the autopilot. Everything on the hotspot sees each other by
+address; the Pi reaches the lock over UDP and the landing's events reach the lock bridge over
+ROS 2. Addresses and passwords are in `docs/lab.md` and out of band.
+
+## Before you start
+
+What has to exist physically before any of the lab sections apply. Nothing here is needed for
+the simulation.
+
+- The vehicle: X500 with a Pixhawk 6C, a Raspberry Pi 4 on the vehicle, a Logitech C920 pointing
+  straight down, the printed feet (`hardware/cad/drone/`). A pilot with the
+  RadioLink AT9S Pro, its switches set as `docs/lab.md` ("Before the day") lists them. A net; the first flights
+  are hovers under it.
+- The deck: markers from `docs/print/` on a rigid board, laid out as `docs/print/layout.png`,
+  or the carrier as built (`hardware/`, photos). The lock drive of `hardware/electronics/`
+  with its pack, fuse and a USB power bank for the ESP32.
+- The carrier: the Avular Origin One with its PS4 controller, or anything that can be dragged
+  under the vehicle for the first moving-deck flights (a board on a cord was the first).
+- A phone hotspot every machine joins, and a laptop with QGroundControl and ssh.
+
+## Quick start: one landing in simulation
+
+The simulation flies the same code as the vehicle with the lab lens's numbers, so it is where to
+learn the system and where every control-law result comes from. Ubuntu 24.04 and Python 3.12;
+built with Gazebo Harmonic (gz-sim 8.10 to 8.15), PX4 v1.17.0, ROS 2 Jazzy, OpenCV 4.6,
+pymavlink 2.4.49. Every step ends with a check; do not go on until it passes.
+
+**1. This repository and its Python packages.**
+
+    git clone https://github.com/wardhopmans/farmlab-px4-carrier-landing && cd farmlab-px4-carrier-landing
+    sudo apt install python3-opencv python3-numpy python3-yaml python3-matplotlib python3-pandas python3-scipy python3-serial ffmpeg
+    pip install --user --break-system-packages pymavlink cvxpy   # cvxpy only for the MPC comparison (law `mpc`)
+    tools/selftest.py
+
+Check: `ALL OK` after 18 `[ok]` lines. This tests the geometry, the detector, the estimator and
+the law without a simulator, and it is also the first thing to run on the Pi. The flight code
+needs only OpenCV, NumPy, YAML and pymavlink; pandas, SciPy and cvxpy serve the figure scripts
+and the MPC law, pyserial the lock bridge over USB.
+
+**2. Gazebo Harmonic**, from the OSRF repository (gazebosim.org/docs/harmonic/install_ubuntu),
+with its Python bindings:
+
+    sudo apt install gz-harmonic python3-gz-transport13 python3-gz-msgs10
+    gz sim --version && python3 -c "import gz.transport13, gz.msgs10; print('bindings ok')"
+
+Check: `Gazebo Sim, version 8.x` and `bindings ok`. The bindings are how the loop reads the
+simulated camera (`landing/io_gz.py`); without them a run starts and never sees a frame.
+
+**3. PX4 SITL at the pinned tag**, built once. `run.sh` expects it at `~/PX4-Autopilot`.
+
+    git clone --branch v1.17.0 --recursive https://github.com/PX4/PX4-Autopilot ~/PX4-Autopilot
+    cd ~/PX4-Autopilot && bash Tools/setup/ubuntu.sh && make px4_sitl
+    ls ~/PX4-Autopilot/build/px4_sitl_default/bin/px4 && git -C ~/PX4-Autopilot describe --tags
+
+Check: the binary exists and the tag is `v1.17.0`. The setup script installs the toolchain and
+takes a while; log out and in again after it if `make` cannot find the compiler.
+
+**4. The first landing**, over MAVLink, which needs nothing from ROS 2:
+
+    LINK=mavlink ./run.sh results/first/r01.csv
+
+What happens: the script generates the carrier and vehicle models from `config.yaml`, starts
+Gazebo headless, starts PX4 and waits for `Ready for takeoff`, arms and takes off with PX4's
+commander, then runs `landing.run`. The terminal prints the milestones:
+
+    [run] law pi  k 0.9351  ti 5.576  td 0.2  tau_ff 0.0  mission land
+    [run] beacon: sigma 0.02 m, 8.0 Hz, latency 0.1 s; camera takes over within 1.5 m of the fix
+    [run] airborne at 1.02 m, offboard engaged
+    [px4] mode request accepted
+    [run] ACQUIRED marker 5 after 12.2 s, 1.20 m from the carrier, 0.66 m from its fix (fix 0.02 m off)
+    [run] FRAME CHECK OK   north: vision/truth slope +0.65 over 0.11 m; east: vision/truth slope +1.06 over 0.88 m
+    [run] tracking; carrier 0.75 m/s, yaw rate 0.0 rad/s
+    [run] descending at 0.25 m/s
+    [run] TOUCHDOWN  centre->aim 12 mm, clearance +2 mm
+    [run] complete
+    [run] exit 0  ->  .../results/first/r01.csv
+
+Check: a `TOUCHDOWN` line and exit 0. The run leaves `r01.csv` (one row per loop tick),
+`r01_contact.json` (the touchdown the scorer reads) and the logs of each process
+(`r01_px4.log`, `r01_gz.log`) beside it. Everything in the loop is on simulation time; a landing
+is about a minute of simulation time and a few minutes of wall clock.
+
+**Then check the machine's speed.** The simulator runs slower than real time while the detector's
+cost is wall clock, so a slow machine can lower the detection rate the loop sees, and the
+results table shows landings fail below about 8 detections a second. The run's CSV holds both clocks:
+
+    python3 -c "import pandas as pd; d=pd.read_csv('results/first/r01.csv'); print('real-time factor %.2f' % ((d.t_sim.max()-d.t_sim.min())/(d.t.max()-d.t.min())))"
+
+Check: about 0.5. Every campaign in the results table ran at 0.48 to 0.59 on a desktop PC,
+headless. A laptop measured 0.25, and a WSL2 laptop 0.15, where the first run above ended in
+`MISS  centre->aim 6352 mm`: the harness worked end to end, the landing did not, and no number
+from such a machine is comparable with the table. Use a real Linux machine with a GPU, or read
+the results from the data rather than re-running them.
+
+If it stalls: `takeoff attempt N not detected` three times means PX4 did not arm; look in
+`r01_px4.log`. A Gazebo that does not start shows in `r01_gz.log`. A run killed halfway can
+leave PX4 or Gazebo behind; `run.sh` kills them and their shared memory before every start, so
+just run it again. The first run also finishes building PX4's Gazebo target, which adds a few
+minutes once.
+
+**5. Score it**, and run a batch:
+
+    tools/score.py results/first                    # median centre-to-aim offset, skids in the capture area, heading
+    LINK=mavlink tools/campaign.sh 3 "pid 0.0" "pid 0.15"   # 3 runs per cell: PID straight, PID turning; resumable
+    tools/score.py results/campaign
+
+Check: `score.py` prints, per directory, `centre -> marker at first contact   median N mm`, the
+count of runs with both skids inside the 630 x 540 mm capture area, and the heading relative
+to the carrier; one block per cell for a campaign. The campaign runner skips any run that already has a
+contact record, so a batch can be stopped and resumed. One campaign at a time on a machine:
+two interleave their logs.
+
+**6. ROS 2 Jazzy and the full chain**, needed for the default `LINK=ros` and for the carrier's
+fix over a topic (`FIX=ros`). Skip this until you need it; the control results do not depend on
+the link.
+
+    sudo apt install ros-jazzy-ros-base ros-dev-tools
+    mkdir -p ~/MDP/ros_ws/src && git clone --branch v1.17.0 https://github.com/PX4/px4_msgs ~/MDP/ros_ws/src/px4_msgs
+    cd ~/MDP/ros_ws && source /opt/ros/jazzy/setup.bash && colcon build
+    git clone https://github.com/eProsima/Micro-XRCE-DDS-Agent ~/Micro-XRCE-DDS-Agent
+    cd ~/Micro-XRCE-DDS-Agent && mkdir build && cd build && cmake -DCMAKE_INSTALL_PREFIX=$HOME/.local .. && make -j4 && make install
+    cd <repo> && ./run.sh results/ros/r01.csv && LINK=ros FIX=ros ./run.sh results/ros/r02.csv
+
+Check: both runs end in `TOUCHDOWN`. `px4_msgs` must be at the same tag as PX4: a mismatch
+deserialises silently wrong, which is why both are pinned. The agent installs under `~/.local`
+and `run.sh` adds its library path. A workspace elsewhere: `ROS_WS=~/ros2_ws ./run.sh ...`.
+
+**What to read next.** `run.sh` is 90 lines and is the whole simulation harness. The run
+variants (turning carrier, head-on approach, a recorded clip) are under "Simulation" in the
+reference below; the campaigns behind the results table are in `docs/log.md` with their
+commands.
+
+## Flying: set up once
+
+Six things have to be true before the flight day in `docs/lab.md` can start, in this order.
+Each has a check that can be done on the bench with the props off.
+
+### 1. The vehicle's Raspberry Pi (Ubuntu Server 24.04)
+
+    sudo apt install -y --no-install-recommends git python3-opencv python3-numpy python3-yaml python3-pip python3-serial v4l-utils
+    pip3 install --user --break-system-packages pymavlink
+    sudo usermod -aG dialout $USER                # the autopilot's USB port; log in again
+    sudo systemctl disable --now ModemManager     # or it holds /dev/ttyACM0
+    git clone https://github.com/wardhopmans/farmlab-px4-carrier-landing ~/farmlab-px4-carrier-landing
+    cd ~/farmlab-px4-carrier-landing && tools/selftest.py
+
+    # ROS 2, for the landing's state topics and the lock chain
+    sudo apt install -y ros-jazzy-ros-base
+    echo "source /opt/ros/jazzy/setup.bash" >> ~/.bashrc && echo "export ROS_DOMAIN_ID=7" >> ~/.bashrc
+
+Check: `ALL OK`, and with the autopilot on its USB cable,
+
+    HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 MISSION=observe MAX_S=30 python3 -m landing.run results/obs/link.csv
+
+prints a status line a second instead of `no MAVLink heartbeat on /dev/ttyACM0 in 60 s`. If it
+does not: `SYS_USB_AUTO` must be 2 (next section), the user in `dialout`, ModemManager off.
+If `ros-jazzy-ros-base` reports unmet dependencies on a fresh image, add `noble-updates` to the
+`Suites:` line of `/etc/apt/sources.list.d/ubuntu.sources` and run `apt update` again. The
+domain id only has to be the same on every machine that should see each other. The camera
+needs no driver; `landing/io_real.py` sets its structural flags at start. Run everything from
+the repo folder (`python3 -m landing.run`, `python3 -m ugv.lock_node`). Shut the Pi down with
+`sudo poweroff` before pulling its power: a power cut has corrupted its git tree once
+(`docs/lab.md`, 7b).
+
+### 2. The autopilot
+
+The vehicle flies the `4019_x500_v2` airframe with the parameters below, read back with
+`param show <name>` on the MAVLink console before changing anything. Everything else is PX4's
+default or the airframe's calibration. Export the full set from QGroundControl (Parameters, Tools,
+Save to file) after the last flight and keep it with the thesis.
+
+| parameter | value | why |
+|---|---|---|
+| `SYS_USB_AUTO` | 2 | MAVLink on the USB port to the Pi, always, without a ground station on it |
+| `EKF2_GPS_CTRL` | 0 | no GPS fusion indoors |
+| `EKF2_HGT_REF` | 3 | height from the camera's position feed; the barometer drifted 1.3 m in 45 s |
+| `EKF2_EV_CTRL` | 11 | fuse the external vision feed's position and height, not its heading: the Pi sends the position relative to the aim point along the autopilot's own north and east (`EV=1`, `EV_FRAME=ned`, since 4 Nov 2026), so a turning deck does not turn the autopilot's frame; heading from gyro and magnetometer. 15 with `EV_FRAME=deck` is the deck-frame feed flown to 3 Nov |
+| `RC_MAP_OFFB_SW` | 5 | the pilot's Offboard switch; the mission also requests Offboard itself (`AUTO_OFFBOARD=1`) |
+| `COM_FLTMODE1/3/4/6` | 0 / 1 / 1 / 2 | Manual, Altitude, Altitude, Position on the mode switch (channel 7); the hand-back lands in Altitude |
+| `RC_MAP_KILL_SW`, `RC_MAP_ARM_SW` | 9, 10 | kill and arm switches (kill on the transmitter's switch F since 3 Nov) |
+| `COM_ARM_WO_GPS` | 1 | arming without a GPS fix |
+| `MAV_0_CONFIG` | 101 | the telemetry radio for QGroundControl, 57600 |
+| `UXRCE_DDS_CFG` | 0 | PX4's DDS client is off: the vehicle flies the MAVLink link. `LINK=ros` on the vehicle needs it on a serial port, `px4_msgs` at 1.15.4 and the topic names of that version in `io_px4_ros.py` |
+
+Check: every row above reads back as listed. Then the pilot's switches, props off: arm, flip
+the kill switch, the motors must stop; the Offboard switch and the mode switch as
+`docs/lab.md` ("Before the day") lists them.
+
+### 3. The camera
+
+`config.yaml` holds the lens (`camera.fx`, `cx`, `cy`, `width`, `height`, `rotation_deg`) and
+where it sits on the vehicle (`vehicle.cam_xyz`: ahead of, right of and below the Pixhawk,
+metres). The numbers there are the lab's C920 on the lab's X500. For another camera or mount:
+
+    python3 tools/cam_check.py 0 20                                   # frame rate and detections
+    MARKER_SIZE=0.05 RANGE=1.00 python3 tools/cam_check.py 0 20       # fx, a marker at a measured range
+
+Check: about 30 frames a second at 1280x720, and `fx` within a few percent at two ranges (the
+lab lens: 932 at 1.00 m, 934 at 0.50 m). Put them in `config.yaml`; measure `cam_xyz` with a
+ruler from the Pixhawk's centre to the lens. `rotation_deg` and `cam_xyz` are then confirmed by
+the hand-carried observe run of the next section: moving the vehicle toward its nose must make
+`fwd` fall, moving it right must make `right` fall, and tilting must change nothing. A wrong
+lens offset made the aim point swing 0.3 m during the turn onto the deck heading
+(`docs/log.md`, 2026-10-30).
+
+### 4. The deck: the marker layout
+
+The loop flies the camera's geometry, so the marker list in `config.yaml` has to say where the
+markers really are, to a centimetre and a degree. Full detail: `docs/lab.md`, "Before the day"
+and "Bench check".
+
+1. Print the sheets in `docs/print/` at 100 % (the 100 mm bar on each sheet is the check) and
+   fix them to something rigid, every top edge pointing along the carrier's forward direction.
+   The 50 mm marker is the aim marker: the lens lands over it, so it goes where the lens must
+   end up, between the bars. Other sizes: `tools/print_markers.py`.
+2. Write a list for the deck in `config.yaml`: copy `markers_avular_new`, name it, and give each
+   marker its `id`, `size`, `x` (forward of the aim marker, m), `y` (left, m), `dz` (face height
+   above the aim marker's, negative = lower) and `rot` (its top edge turned from the aim
+   marker's, degrees, counter-clockwise positive). A ruler is enough to start.
+3. Select it with `MARKERS=<name>` in front of every command. The default list `markers` is the
+   simulated deck.
+4. Let the camera measure it: the vehicle level on a support about 1 m over the deck, all
+   markers in view, props off, no battery needed (`PX4_URL=none` stands in for the autopilot):
+
+       MARKERS=<name> HW=1 LINK=mavlink PX4_URL=none BENCH_ALT=1.0 MISSION=observe MAX_S=20 DETECT_HALF=1 python3 -m landing.run results/layout.csv
+
+   The status line prints `layout <id>: x .. y .. dz .. rot .. (n=..)` per marker: the camera's
+   own measurement of the four numbers the list holds. Where they differ from yours by more
+   than 2 cm or 2 degrees, put the camera's numbers in. The ruler is the cross-check, not the
+   other way round.
+5. Check: rerun and read `markers agree on the aim within N cm`. A few centimetres is right;
+   tens of centimetres means a marker is turned or an `x`, `y` has the wrong sign.
+6. Carry the vehicle by hand at 1 to 2 m over the deck with the autopilot on
+   (`PX4_URL=/dev/ttyACM0 MISSION=observe`) and watch `fwd` and `right` as in the camera
+   section. Redo 4 and 5 after any rebuild of the deck.
+
+### 5. The lock bars
+
+Two NEMA 17 / TR8x2 axes on an ESP32 with two TMC2209 drivers; parts, wiring and the power-on
+order in `hardware/electronics/README.md`, the firmware in `ugv/lock_firmware/` (pins, current,
+speed and stroke at the top). Arduino IDE with the Espressif `esp32` board package, board
+"ESP32 Dev Module", libraries FastAccelStepper and TMCStepper. Copy `wifi_secrets.example.h`
+to `wifi_secrets.h` beside the sketch with the hotspot's name and password (ignored by git) and
+upload.
+
+Check: the serial monitor at 115200 prints the driver scan, the driver settings and
+`wifi <ip>, udp port 4210`. The board answers the same words on the serial monitor and on UDP:
+`home | close | open | stop | a <mm> | b <mm> | v <mm/s> | acc <mm/s2> | i <mA> | scan | diag | ?`.
+From the Pi, with the `lk` helper of `docs/lab.md`, `lk ?` answers `A <mm> B <mm> idle` and
+`lk close` then `lk open` move both bars. Then the bridge, on any machine with ROS 2 on the
+same network:
+
+    python3 -m ugv.lock_node --udp <ip>:4210 --auto      # or --port /dev/ttyUSB0 over USB
+
+Services `/carrier/lock/home`, `/carrier/lock/close`, `/carrier/lock/open` (std_srvs/Trigger),
+topic `/carrier/lock/state`; `--auto` opens the bars when the vehicle arms and closes them on
+`touchdown` if the landing's last offset was within 12 cm. Check without the drone:
+`docs/lab.md`, "The bars without the drone". Power off in the order the electronics notes
+give: a stepper unplugged under power destroys its driver.
+
+### 6. The carrier
+
+`ugv/drive_node.py` drives the Avular Origin One round a square with filleted corners, open
+loop, from inside the robot's own `user` container. Once: put the robot on the hotspot and copy
+the node in (`docs/lab.md`, "Driving the carrier", the exact commands).
+
+Check: `python3 ~/ws/drive_node.py --dry-run` in the container prints the schedule, then one
+slow lap with the deck empty, `--odom` recording its path. The square's side must leave 3 m of
+straight for the hover and the descent, and `speed/radius` at or below 0.3 rad/s.
+
+The carrier's own computer and its indoor position fix are not built: `ugv/beacon_node.py` has
+the simulated source only, and on the vehicle the pilot flies the approach until the markers
+are in view. The network: with two ROS 2 machines that do not see each other's topics on the
+hotspot, the CycloneDDS peer list in `docs/lab.md` ("The bars without the drone").
+
+### Then: the flight day
+
+`docs/lab.md` from the top: power-on order, three terminals, the pilot's hand-over, the
+carrier's start, the stop order, what to write down. The landing itself is one command on the
+Pi, numbered by itself as `results/land/c<N>`:
+
+    tools/fly.sh                              # the demonstration's settings; any knob in front overrides (TRACK_S=20 tools/fly.sh)
+    MARKERS=<name> tools/fly.sh               # your deck's marker list
+
+It expands to `python3 -m landing.run` with `HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 EV=1
+AUTO_OFFBOARD=1 STATE=ros DETECT_HALF=1`, the demonstration's descent settings and the recorder
+on; the top of the script lists the defaults. The first flights on a new vehicle or deck are
+`MISSION=observe tools/fly.sh` (the whole pipeline, nothing commanded, on a pilot's flight),
+then a landing on a parked deck, then the moving one. With a private data repository cloned at
+`~/lab-data` on the Pi every run's logs push themselves (`docs/lab.md`, step 8); without one,
+`scp` them at the end of the day (step 9).
+
+## Reference
+
+### Layout
 
 | path | what |
 |---|---|
@@ -43,132 +358,24 @@ set up a flight on a deck of your own.
 | `docs/` | `handover.md` (start here), `decisions.md` (why), `lab.md` (how to fly), `log.md` (what was flown), `print/` (marker sheets, layout), `figures/` |
 | `results/` | ignored by git. Every run writes `<name>.csv`, `<name>_contact.json` and its logs there |
 
-## Install
 
-Built and flown with Ubuntu 24.04, Python 3.12, Gazebo Harmonic (gz-sim 8.15), PX4 v1.17.0 in
-the simulator and PX4 1.15.4 on the vehicle (Pixhawk 6C), ROS 2 Jazzy, OpenCV 4.6 on the PC and
-4.7+ on the Pi, pymavlink 2.4.49. Three machines, three sections; each is independent.
+### Simulation: run variants
 
-### The simulation PC
-
-    sudo apt install python3-opencv python3-numpy python3-yaml python3-matplotlib python3-pandas python3-scipy python3-serial ffmpeg
-    pip install --user --break-system-packages pymavlink cvxpy   # cvxpy only for the MPC comparison (law `mpc`)
-
-    # Gazebo Harmonic with its Python bindings, from the OSRF repository (gazebosim.org/docs/harmonic/install_ubuntu)
-    sudo apt install gz-harmonic python3-gz-transport13 python3-gz-msgs10
-
-    # PX4 SITL at the pinned tag, built once; run.sh expects it at ~/PX4-Autopilot
-    git clone --branch v1.17.0 --recursive https://github.com/PX4/PX4-Autopilot ~/PX4-Autopilot
-    cd ~/PX4-Autopilot && bash Tools/setup/ubuntu.sh && make px4_sitl
-
-    # ROS 2 Jazzy (docs.ros.org/en/jazzy/Installation) and px4_msgs at the SAME tag, in $ROS_WS (default ~/MDP/ros_ws)
-    sudo apt install ros-jazzy-ros-base ros-dev-tools
-    mkdir -p ~/MDP/ros_ws/src && git clone --branch v1.17.0 https://github.com/PX4/px4_msgs ~/MDP/ros_ws/src/px4_msgs
-    cd ~/MDP/ros_ws && source /opt/ros/jazzy/setup.bash && colcon build
-
-    # the Micro XRCE-DDS agent, PX4's side of the ROS 2 link, installed under ~/.local (run.sh adds ~/.local/lib to LD_LIBRARY_PATH)
-    git clone https://github.com/eProsima/Micro-XRCE-DDS-Agent ~/Micro-XRCE-DDS-Agent
-    cd ~/Micro-XRCE-DDS-Agent && mkdir build && cd build && cmake -DCMAKE_INSTALL_PREFIX=$HOME/.local .. && make -j4 && make install
-
-    tools/selftest.py        # geometry, detector, estimator, law: 18 checks, no simulator
-
-A `px4_msgs` built from another PX4 version deserialises silently wrong, which is why both are
-pinned (`docs/decisions.md`). ROS 2 and the agent are needed for the default `LINK=ros`; with
-`LINK=mavlink` the simulation runs without them. The flight code needs OpenCV, NumPy, YAML and
-pymavlink only; pandas, SciPy and cvxpy serve the figure scripts and the MPC law, pyserial the
-lock bridge over USB. A workspace elsewhere: `ROS_WS=~/ros2_ws ./run.sh ...`.
-
-### The vehicle's Raspberry Pi (Ubuntu Server 24.04)
-
-    sudo apt install -y --no-install-recommends git python3-opencv python3-numpy python3-yaml python3-pip python3-serial v4l-utils
-    pip3 install --user --break-system-packages pymavlink
-    sudo usermod -aG dialout $USER                # the autopilot's USB port; log in again
-    sudo systemctl disable --now ModemManager     # or it holds /dev/ttyACM0
-    git clone https://github.com/wardhopmans/farmlab-px4-carrier-landing ~/farmlab-px4-carrier-landing
-
-    # ROS 2, for the landing's state topics, the lock chain and LINK=ros
-    sudo apt install -y ros-jazzy-ros-base
-    echo "source /opt/ros/jazzy/setup.bash" >> ~/.bashrc && echo "export ROS_DOMAIN_ID=7" >> ~/.bashrc
-
-If `ros-jazzy-ros-base` reports unmet dependencies on a fresh image, add `noble-updates` to the
-`Suites:` line of `/etc/apt/sources.list.d/ubuntu.sources` and run `apt update` again. The domain
-id only has to be the same on every machine that should see each other. The camera needs no
-driver; `landing/io_real.py` sets its structural flags at start. Run everything from the repo
-folder (`python3 -m landing.run`, `python3 -m ugv.lock_node`).
-
-### The autopilot
-
-The vehicle flies the `4019_x500_v2` airframe with the parameters below, read back with
-`param show <name>` on the MAVLink console before changing anything. Everything else is PX4's
-default or the airframe's calibration. Export the full set from QGroundControl (Parameters, Tools,
-Save to file) after the last flight and keep it with the thesis.
-
-| parameter | value | why |
-|---|---|---|
-| `SYS_USB_AUTO` | 2 | MAVLink on the USB port to the Pi, always, without a ground station on it |
-| `EKF2_GPS_CTRL` | 0 | no GPS fusion indoors |
-| `EKF2_HGT_REF` | 3 | height from the camera's position feed; the barometer drifted 1.3 m in 45 s |
-| `EKF2_EV_CTRL` | 11 | fuse the external vision feed's position and height, not its heading: the Pi sends the position relative to the aim point along the autopilot's own north and east (`EV=1`, `EV_FRAME=ned`, since 4 Nov 2026), so a turning deck does not turn the autopilot's frame; heading from gyro and magnetometer. 15 with `EV_FRAME=deck` is the deck-frame feed flown to 3 Nov |
-| `RC_MAP_OFFB_SW` | 5 | the pilot's Offboard switch; the mission also requests Offboard itself (`AUTO_OFFBOARD=1`) |
-| `COM_FLTMODE1/3/4/6` | 0 / 1 / 1 / 2 | Manual, Altitude, Altitude, Position on the mode switch (channel 7); the hand-back lands in Altitude |
-| `RC_MAP_KILL_SW`, `RC_MAP_ARM_SW` | 9, 10 | kill and arm switches (kill on the transmitter's switch F since 3 Nov) |
-| `COM_ARM_WO_GPS` | 1 | arming without a GPS fix |
-| `MAV_0_CONFIG` | 101 | the telemetry radio for QGroundControl, 57600 |
-| `UXRCE_DDS_CFG` | 0 | PX4's DDS client is off: the vehicle flies the MAVLink link. `LINK=ros` on the vehicle needs it on a serial port, `px4_msgs` at 1.15.4 and the topic names of that version in `io_px4_ros.py` |
-
-### The carrier
-
-The lock bars are two NEMA 17 / TR8x2 axes on an ESP32 with two TMC2209 drivers
-(`ugv/lock_firmware/lock_firmware.ino`: pins, current, speed and stroke at the top). Arduino IDE
-with the Espressif `esp32` board package, board "ESP32 Dev Module", libraries FastAccelStepper and
-TMCStepper. Copy `wifi_secrets.example.h` to `wifi_secrets.h` beside the sketch with the hotspot's
-name and password (ignored by git), upload, and the serial monitor at 115200 prints the driver
-scan, the driver settings and `wifi <ip>, udp port 4210`. The board answers the same words on the
-serial monitor and on UDP: `home | close | open | stop | a <mm> | b <mm> | v <mm/s> | acc <mm/s2> | i <mA> | scan | diag | ?`. The lab procedure (`docs/lab.md`) carries the `lk` shell helper for sending these from the Pi.
-
-Any machine with ROS 2 on the same network bridges it:
-
-    python3 -m ugv.lock_node --udp <ip>:4210 --auto      # or --port /dev/ttyUSB0 over USB
-
-Services `/carrier/lock/home`, `/carrier/lock/close`, `/carrier/lock/open` (std_srvs/Trigger),
-topic `/carrier/lock/state`; `--auto` closes once on the drone's `touchdown` and opens once on
-`takeoff`. The carrier's own computer (a Pi Zero 2W is at hand) and its Marvelmind fix are not
-set up: `ugv/beacon_node.py` has the simulated source only.
-
-## Run: simulation
-
-    tools/selftest.py
-    ./run.sh results/straight/r01.csv              # one landing; args: <out.csv> [carrier_yaw_rate] [beacon_sigma_m | -] [p|pi|pid]
+    ./run.sh results/straight/r01.csv              # args: <out.csv> [carrier_yaw_rate] [beacon_sigma_m | -] [p|pi|pid|mpc]
     ./run.sh results/turning/r01.csv 0.15          # carrier turning at 0.15 rad/s
     CARRIER_YAW=3.14159 ./run.sh results/headon/r01.csv   # carrier starting toward the vehicle (1.5708: across its path)
     LINK=ros FIX=ros ./run.sh results/ros/r01.csv  # the full ROS 2 chain: fix over /carrier/fix from ugv/beacon_node.py
     LINK=mavlink ./run.sh results/bench/r01.csv    # MAVLink: no agent, no px4_msgs
+    MISSION=velstep ./run.sh results/sysid/v01.csv # plant identification; then tools/sysid_fit.py
     tools/campaign.sh 10 "pid 0.0" "pid 0.15" "pid 0.0 3.14159"   # cells "<law> <yaw rate> [<carrier heading>]", resumable
     tools/score.py results/campaign                # median offset, skids in the capture area, heading
     tools/campaign_figures.py results/campaign docs/figures/approaches
 
-`run.sh` starts Gazebo headless, PX4 SITL, the agent, generates the carrier and vehicle models
-from `config.yaml`, arms and takes off with PX4's commander, then runs `landing.run`. The
-simulator runs at about half real time on a laptop-class machine; everything in the loop is on
-simulation time. A run ends with `TOUCHDOWN centre->aim N mm` or `MISS`, and writes the
-contact record the scorer reads. For a presentation clip: `REC_DIR=<dir> REC_FPS=10 ./run.sh ...`,
-then `tools/banner.py`, `tools/trajectory_panel.py` and `tools/make_video.sh`.
+For a presentation clip: `REC_DIR=<dir> REC_FPS=10 ./run.sh ...`, then `tools/banner.py`,
+`tools/trajectory_panel.py` and `tools/make_video.sh`. `CHECK=0` keeps ground truth out of the
+mission, as every campaign does.
 
-## Run: the lab
-
-`docs/lab.md` is the procedure, step by step: the bench check, the pilot's switches, the hand-over
-rule, what every line of the status output means, the bars, and how to get the data off the Pi.
-The landing itself is one command on the Pi, numbered by itself as `results/land/c<N>`:
-
-    tools/fly.sh                       # the demonstration's settings; any knob in front overrides (TRACK_S=20 tools/fly.sh)
-    MARKERS=markers_avular_new tools/fly.sh   # another deck's marker list (docs/handover.md)
-
-It expands to `python3 -m landing.run` with `HW=1 LINK=mavlink PX4_URL=/dev/ttyACM0 EV=1
-AUTO_OFFBOARD=1 STATE=ros DETECT_HALF=1` and the recorder on; the top of the script lists the
-defaults. A layout check or a pilot's flight with nothing commanded is the same with
-`MISSION=observe` (`docs/lab.md`, "Bench check").
-
-## Knobs
+### Knobs
 
 `config.yaml` holds the numbers. The environment selects what runs; defaults in brackets.
 
@@ -211,7 +418,7 @@ defaults. A layout check or a pilot's flight with nothing commanded is the same 
 | `LAB_DATA` [~/lab-data] | the vehicle: the private data repository `sync_data.sh` pushes every run's logs to, if cloned there |
 | `CAMPAIGN_DIR` [results/campaign], `ROS_SETUP`, `ROS_WS` | `campaign.sh` and `run.sh` paths |
 
-## Tools
+### Tools
 
 | tool | what |
 |---|---|
@@ -235,7 +442,7 @@ defaults. A layout check or a pilot's flight with nothing commanded is the same 
 | `convergence.py`, `rate_figure.py` | error against time to contact for every run of a cell; landing success against the detection rate achieved |
 | `footprints.py`, `compare_stacks.py`, `baseline_reanalysis.py`, `gupta_schema.py` | this stack against the inherited one: skid footprints on one deck, scored by the skids; the inherited campaign re-read on the columns its report left unused; one of our logs rewritten in its schema so its analysis runs unchanged |
 
-## Results
+### Results
 
 | campaign | n | result |
 |---|---|---|
@@ -254,6 +461,24 @@ Figures: `docs/figures/approaches` (the 96-landing campaign), `rendezvous` (PI, 
 winding carrier), `touchdown` (this stack against the previous ones on identical axes),
 `footprint` (the 2 October campaign), `camera` (the lab lens). Every intermediate finding, with its date, is in `docs/log.md`; the rules they produced
 are in `docs/decisions.md`, which also lists what is open.
+
+
+### Troubleshooting
+
+| printed | meaning |
+|---|---|
+| `no MAVLink heartbeat on /dev/ttyACM0 in 60 s` | the USB link is off: `SYS_USB_AUTO` must be 2, the Pi user in `dialout`, ModemManager disabled |
+| `ekf xy INVALID` | the autopilot has no horizontal position: no markers seen yet with `EV=1`, or `EKF2_EV_CTRL` / `EKF2_GPS_CTRL` / `EKF2_HGT_REF` not as above. Offboard will not take velocity setpoints in this state |
+| `no answer to the mode request` | the autopilot ignored the command; the ground station's messages pane says why |
+| `handing back to the pilot (Altitude mode)` | markers gone for 3 s (hover) or 4 s (descent); take the sticks |
+| `camera 0 did not open` | `v4l2-ctl --list-devices` shows the index; `CAM_DEV=<n>` |
+| `markers agree on the aim within 36 cm` | a marker is turned or misplaced on the deck: the layout section above |
+| `lk` times out | the ESP32 booted before the hotspot was up: power-cycle it with the hotspot screen open; or `--port` over USB |
+| `transition not allowed` from the drive node | `X` on the PS4 controller was not pressed |
+| `takeoff attempt N not detected` (simulation) | PX4 did not arm; `<run>_px4.log` says why. Leftover processes are killed by `run.sh` itself |
+| `python3 -m landing.run` exits at once, nothing printed (Pi) | a damaged git tree after a power cut: `docs/lab.md`, 7b |
+
+The rest of the vehicle's status lines are explained in `docs/lab.md`, "What a line means".
 
 ## Credits
 

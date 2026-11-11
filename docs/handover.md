@@ -37,55 +37,9 @@ from QGroundControl before changing anything and keep the file.
 
 ## Before your first flight
 
-1. `tools/selftest.py` on the Pi after `git pull`. It checks the geometry, the law and the detector
-   without a simulator or a vehicle.
-2. Read `lab.md` top to bottom once. The first section is the whole moving-carrier day, command by
-   command, with the terminal each goes in and what it must print; the sections after it are the
-   reference for each piece.
-3. Bench check with props off and no battery: `PX4_URL=none MISSION=observe` (`lab.md`, "Bench
-   check"). This is also the layout measurement below.
-4. First flights are the pilot's: hovers under the net with `MISSION=observe`, which commands
-   nothing and prints what the script would see. Then a static deck, then the moving one.
-
-## Setting up a new deck: the marker layout
-
-The loop flies the camera's geometry, so the marker list in `config.yaml` has to say where the
-markers really are, to a centimetre and a degree. The procedure, in full in `lab.md` ("Before the
-day" and "Bench check"), is:
-
-1. **Print** the sheets in `docs/print/` at 100 %; the 100 mm bar on every sheet is the check.
-   Fix them to something rigid, every marker's top edge pointing along the carrier's forward
-   direction. The aim marker is the 50 mm one; the lens lands over it, so place it where the
-   vehicle's lens must end up, between the bars.
-2. **Write a list** for the deck in `config.yaml`: copy `markers_avular_new`, give it a name, and
-   put in each marker's `id`, `size`, `x` (forward of the aim marker, m), `y` (left of it, m),
-   `dz` (its face above the aim marker's face, negative = lower) and `rot` (how far its top edge
-   is turned from the aim marker's, degrees, counter-clockwise positive). A first guess from a
-   photo or a ruler is enough to start.
-3. **Select it** with `MARKERS=<name>` in front of every command, `tools/fly.sh` included. The
-   default list `markers` is the simulated deck.
-4. **Let the camera measure it**: the vehicle level on a support about 1 m over the deck, all
-   markers in view, 20 s of
-
-       MARKERS=<name> HW=1 LINK=mavlink PX4_URL=none BENCH_ALT=1.0 MISSION=observe MAX_S=20 DETECT_HALF=1 python3 -m landing.run results/layout.csv
-
-   The status line prints `layout <id>: x .. y .. dz .. rot .. (n=..)` per marker: the camera's
-   own measurement of exactly the four numbers the list holds. Where they differ from your list
-   by more than 2 cm or 2 degrees, put the camera's numbers in. The ruler is the cross-check,
-   not the other way round.
-5. **Check the agreement**: rerun, and read `markers agree on the aim within N cm`. A few
-   centimetres is right. Tens of centimetres means a marker is turned or its `x`, `y` are
-   swapped in sign. A `rot` left at 0 on a marker glued a few degrees turned gives a yaw jerk
-   every time the fusion's weight moves between markers.
-6. **Carry it by hand** at 1 to 2 m over the deck with `PX4_URL=/dev/ttyACM0` (the autopilot on,
-   props off) and watch the offset: move toward the nose and `fwd` falls, move right and `right`
-   falls, tilting changes nothing. If tilting moves the offset, `camera.rotation_deg` or
-   `vehicle.cam_xyz` is wrong for this vehicle.
-7. Redo 4 and 5 after any rebuild of the deck, and the seated check in `lab.md` before every day.
-
-Marker sizes are a trade: the 50 mm aim marker decodes down to 0.27 m with this lens, the 150 mm
-one stays in view to about 0.6 m, the big one is for acquisition from 2 to 4 m. `tools/cam_check.py`
-measures a new camera's `fx` and decode floor; `tools/print_markers.py` makes sheets of other sizes.
+The README is the path: the simulation quick start first, then "Flying: set up once", six
+things each with a check on the bench, props off. The marker layout of a deck you built is
+section 4 there; the flight day itself is `lab.md` from the top.
 
 ## Changing the vehicle
 
