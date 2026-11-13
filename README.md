@@ -1,8 +1,3 @@
-
-
-
-
-
 # landing
 
 Vision-guided landing of a quadrotor on a moving carrier: a downward camera, ArUco markers on
