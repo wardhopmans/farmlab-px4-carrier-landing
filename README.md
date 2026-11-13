@@ -5,6 +5,7 @@ round its square and lands on the moving carrier. The full clip with several lan
 [`docs/figures/demo/demo_landing.mp4`](docs/figures/demo/demo_landing.mp4) (2.5 min).*
 
 # landing
+
 Vision-guided landing of a quadrotor on a moving carrier: a downward camera, ArUco markers on
 the deck, one control loop, one script. Flown in simulation (Gazebo and PX4 SITL, some 400
 landings) and in the lab on a Holybro X500 landing on an Avular Origin One driving a square,
