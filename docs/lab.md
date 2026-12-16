@@ -347,7 +347,7 @@ inside it). The robot's own WiFi is `Origin <serial>`, address `192.168.192.1`; 
 there, put it on the lab's hotspot beside the Pi, the lock and the laptop (it keeps both
 networks and remembers the hotspot):
 
-    ssh -A avular@192.168.192.1                                        # password avular unless changed
+    ssh -A avular@192.168.192.1                                        # the robot's password
     sudo avular connectivity enable_client_mode -s <SSID, spaces escaped with \\> -p <password>
     ip -4 addr show wlan0 | grep inet                                  # its address on the hotspot from now on
     mkdir -p /data/user/farmlab
