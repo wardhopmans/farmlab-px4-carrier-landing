@@ -4,6 +4,13 @@
 round its square and lands on the moving carrier. The full clip with several landings is
 [`docs/figures/demo/demo_landing.mp4`](docs/figures/demo/demo_landing.mp4) (2.5 min).*
 
+![what the vehicle's camera sees: run c83, from the hand-over to touchdown on the moving carrier](docs/figures/demo/c83_onboard.gif)
+
+*The same day from the vehicle's own camera, run c83: hand-over at 1.75 m, the descent held at the
+commit gate at 0.70 m until the aim marker is within 8 cm, then down to 3 cm off the aim point.
+The detections are drawn afterwards by `tools/draw_rec.py`; the full clip is
+[`docs/figures/demo/c83_onboard.mp4`](docs/figures/demo/c83_onboard.mp4) (29 s, the last 5 s a still of the touchdown).*
+
 # landing
 
 Vision-guided landing of a quadrotor on a moving carrier: a downward camera, ArUco markers on
